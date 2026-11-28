@@ -496,6 +496,26 @@ npm run spec:update
 
 This fetches `GET /api/schema/` and overwrites `paperless-openapi.yaml`. Run it whenever you upgrade Paperless-ngx.
 
+### API drift check
+
+`.github/workflows/api-drift.yml` runs weekly (and on demand, with an image tag of your choice). It starts the latest Paperless-ngx image, downloads its schema and:
+
+- fails if a tool calls an endpoint that no longer exists (`scripts/api-drift.mjs` reads the endpoints from `src/`),
+- reports changed parameters and fields of the endpoints in use, new endpoints without a tool, and a changed API version, compared with the committed `paperless-openapi.yaml`,
+- runs the live smoke test (`src/__tests__/live.test.ts`) against the instance, once with the pinned API version and once with the server default.
+
+Any drift opens or updates an issue labelled `api-drift`, which closes itself once a run is clean. To accept a new schema as the baseline, download the `paperless-openapi` artifact from the run and commit it as `paperless-openapi.yaml`.
+
+Run the same checks locally:
+
+```bash
+npm run spec:drift                                 # tool endpoints vs. the committed spec
+npm run spec:drift -- --latest path/to/schema.yaml # full comparison with another schema
+PAPERLESS_LIVE_URL=http://localhost:8000 PAPERLESS_LIVE_TOKEN=... npm run test:live
+```
+
+The live test creates and deletes objects, so point it at a throwaway instance.
+
 ## License
 
 [MIT](LICENSE)

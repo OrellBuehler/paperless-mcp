@@ -89,6 +89,15 @@ describe("user & group tools", () => {
     );
   });
 
+  it("create_group sends empty permissions when none are given", async () => {
+    mockFetch.mockResolvedValueOnce(mockJson({ id: 3 }));
+    await tools.get("create_group")!({ name: "household" });
+    expect(JSON.parse(mockFetch.mock.calls[0][1].body)).toEqual({
+      name: "household",
+      permissions: [],
+    });
+  });
+
   it("update_group PATCHes the id endpoint", async () => {
     mockFetch.mockResolvedValueOnce(mockJson({ id: 3 }));
     await tools.get("update_group")!({ id: 3, name: "family" });
