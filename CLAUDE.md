@@ -17,6 +17,8 @@ npm run typecheck     # tsc --noEmit
 npm run format        # prettier --write .
 npm run format:check  # prettier --check . (what CI runs)
 npm run spec:update   # refetch paperless-openapi.yaml from a live instance (needs PAPERLESS_URL + PAPERLESS_TOKEN)
+npm run spec:drift    # check tool endpoints against paperless-openapi.yaml (--latest <schema> diffs against another schema)
+npm run test:live     # smoke test against a throwaway instance (needs PAPERLESS_LIVE_URL + PAPERLESS_LIVE_TOKEN)
 ```
 
 Run a single test file or pattern:
@@ -27,6 +29,8 @@ npx vitest run -t "update_correspondent PATCHes"
 ```
 
 CI (`.github/workflows/ci.yml`) runs `format:check`, `lint`, `typecheck`, and `test` in that order — all must pass. The same four gates run locally on every commit via [prek](https://github.com/j178/prek) pre-commit hooks (`.pre-commit-config.yaml`); run `prek install` once per clone to enable them. Bypass with `git commit --no-verify` if needed.
+
+`.github/workflows/api-drift.yml` (weekly, manual, and on PRs touching its inputs) boots the latest Paperless-ngx image and runs `scripts/api-drift.mjs` against its schema plus `src/__tests__/live.test.ts` against the instance; drift opens an `api-drift` issue. The script finds endpoints by walking `src/` for string/template literals starting with `/api/` and reading `method` from the call's options, so keep paths as literals in the `client.*` call (a path built elsewhere is only checked for existence, not method). When a new tool can be exercised on an empty instance, add it to the live test.
 
 ## Architecture
 
