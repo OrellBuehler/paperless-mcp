@@ -88,6 +88,7 @@ describe.skipIf(!url || !token)("live Paperless-ngx instance", () => {
     const account = await call("create_mail_account", {
       name: `mail-${run}`,
       imap_server: "imap.example.invalid",
+      imap_port: 993,
       username: "smoke",
       password: "smoke",
     });
