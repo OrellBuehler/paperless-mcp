@@ -2,7 +2,7 @@ import { describe, it, expect, afterEach } from "vitest";
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { extractCalls, compare, summarize, render, apiVersion } from "./api-drift.mjs";
+import { extractCalls, compare, summarize, render, apiVersion, loadSpec } from "./api-drift.mjs";
 
 const dirs = [];
 
@@ -192,6 +192,13 @@ describe("compare", () => {
       baseline,
     });
     expect(report.missing).toEqual([{ key: "GET /api/nope/", where: ["a.ts:9"] }]);
+  });
+});
+
+describe("committed spec", () => {
+  it("has every endpoint the tools call", () => {
+    const baseline = loadSpec(new URL("../paperless-openapi.yaml", import.meta.url));
+    expect(compare({ calls: extractCalls(), baseline }).missing).toEqual([]);
   });
 });
 

@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Paperless-ngx REST API
-  version: 6.0.0 (9)
+  version: 6.0.0 (10)
   description: OpenAPI Spec for Paperless-ngx
 paths:
   /api/bulk_edit_objects/:
@@ -896,18 +896,22 @@ paths:
         name: content__icontains
         schema:
           type: string
+          minLength: 1
       - in: query
         name: content__iendswith
         schema:
           type: string
+          minLength: 1
       - in: query
         name: content__iexact
         schema:
           type: string
+          minLength: 1
       - in: query
         name: content__istartswith
         schema:
           type: string
+          minLength: 1
       - in: query
         name: correspondent__id
         schema:
@@ -924,7 +928,11 @@ paths:
       - in: query
         name: correspondent__id__none
         schema:
-          type: integer
+          type: array
+          items:
+            type: integer
+        explode: false
+        style: form
       - in: query
         name: correspondent__isnull
         schema:
@@ -1010,15 +1018,27 @@ paths:
       - in: query
         name: custom_fields__id__all
         schema:
-          type: integer
+          type: array
+          items:
+            type: integer
+        explode: false
+        style: form
       - in: query
         name: custom_fields__id__in
         schema:
-          type: integer
+          type: array
+          items:
+            type: integer
+        explode: false
+        style: form
       - in: query
         name: custom_fields__id__none
         schema:
-          type: integer
+          type: array
+          items:
+            type: integer
+        explode: false
+        style: form
       - in: query
         name: document_type__id
         schema:
@@ -1035,7 +1055,11 @@ paths:
       - in: query
         name: document_type__id__none
         schema:
-          type: integer
+          type: array
+          items:
+            type: integer
+        explode: false
+        style: form
       - in: query
         name: document_type__isnull
         schema:
@@ -1071,6 +1095,10 @@ paths:
         schema:
           type: boolean
         description: Has custom field
+      - in: query
+        name: has_duplicates
+        schema:
+          type: boolean
       - in: query
         name: id
         schema:
@@ -1187,7 +1215,11 @@ paths:
       - in: query
         name: owner__id__none
         schema:
-          type: integer
+          type: array
+          items:
+            type: integer
+        explode: false
+        style: form
       - in: query
         name: owner__isnull
         schema:
@@ -1208,7 +1240,7 @@ paths:
         name: query
         schema:
           type: string
-        description: Advanced search query string
+        description: Advanced Tantivy search query string
       - name: search
         required: false
         in: query
@@ -1235,7 +1267,11 @@ paths:
       - in: query
         name: storage_path__id__none
         schema:
-          type: integer
+          type: array
+          items:
+            type: integer
+        explode: false
+        style: form
       - in: query
         name: storage_path__isnull
         schema:
@@ -1263,15 +1299,27 @@ paths:
       - in: query
         name: tags__id__all
         schema:
-          type: integer
+          type: array
+          items:
+            type: integer
+        explode: false
+        style: form
       - in: query
         name: tags__id__in
         schema:
-          type: integer
+          type: array
+          items:
+            type: integer
+        explode: false
+        style: form
       - in: query
         name: tags__id__none
         schema:
-          type: integer
+          type: array
+          items:
+            type: integer
+        explode: false
+        style: form
       - in: query
         name: tags__name__icontains
         schema:
@@ -1288,6 +1336,11 @@ paths:
         name: tags__name__istartswith
         schema:
           type: string
+      - in: query
+        name: text
+        schema:
+          type: string
+        description: Simple Tantivy-backed text search query string
       - in: query
         name: title__icontains
         schema:
@@ -1309,6 +1362,11 @@ paths:
         schema:
           type: string
           minLength: 1
+      - in: query
+        name: title_search
+        schema:
+          type: string
+        description: Simple Tantivy-backed title-only search query string
       tags:
       - documents
       security:
@@ -1360,7 +1418,8 @@ paths:
           description: No response body
     put:
       operationId: documents_update
-      description: Pass a user object to serializer
+      description: Prefetch Django-Guardian permissions for a list before serialization,
+        to avoid N+1 queries.
       parameters:
       - in: path
         name: id
@@ -1395,7 +1454,8 @@ paths:
           description: ''
     patch:
       operationId: documents_partial_update
-      description: Pass a user object to serializer
+      description: Prefetch Django-Guardian permissions for a list before serialization,
+        to avoid N+1 queries.
       parameters:
       - in: path
         name: id
@@ -1429,7 +1489,8 @@ paths:
           description: ''
     delete:
       operationId: documents_destroy
-      description: Pass a user object to serializer
+      description: Prefetch Django-Guardian permissions for a list before serialization,
+        to avoid N+1 queries.
       parameters:
       - in: path
         name: id
@@ -1446,11 +1507,46 @@ paths:
       responses:
         '204':
           description: No response body
+  /api/documents/{id}/ai_suggestions/:
+    get:
+      operationId: documents_ai_suggestions_retrieve
+      description: View AI suggestions for the document
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this document.
+        required: true
+      tags:
+      - documents
+      security:
+      - PaperelessBasicAuthentication: []
+      - tokenAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AISuggestions'
+          description: ''
+        '400':
+          description: No response body
+        '403':
+          description: No response body
+        '404':
+          description: No response body
   /api/documents/{id}/download/:
     get:
       operationId: documents_download_retrieve
       description: Download the document
       parameters:
+      - in: query
+        name: follow_formatting
+        schema:
+          type: boolean
+        description: Whether or not to use the filename on disk
       - in: path
         name: id
         schema:
@@ -1477,7 +1573,7 @@ paths:
           description: ''
   /api/documents/{id}/email/:
     post:
-      operationId: documents_email_create
+      operationId: documents_email_document
       description: Email the document to one or more recipients as an attachment.
       parameters:
       - in: path
@@ -1650,13 +1746,13 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/NoteCreateRequestRequest'
+              $ref: '#/components/schemas/NoteCreateRequest'
           application/x-www-form-urlencoded:
             schema:
-              $ref: '#/components/schemas/NoteCreateRequestRequest'
+              $ref: '#/components/schemas/NoteCreateRequest'
           multipart/form-data:
             schema:
-              $ref: '#/components/schemas/NoteCreateRequestRequest'
+              $ref: '#/components/schemas/NoteCreateRequest'
         required: true
       security:
       - PaperelessBasicAuthentication: []
@@ -1737,6 +1833,31 @@ paths:
               schema:
                 type: string
                 format: binary
+          description: ''
+  /api/documents/{id}/root/:
+    get:
+      operationId: documents_root
+      description: Prefetch Django-Guardian permissions for a list before serialization,
+        to avoid N+1 queries.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this document.
+        required: true
+      tags:
+      - documents
+      security:
+      - PaperelessBasicAuthentication: []
+      - tokenAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DocumentRootResponse'
           description: ''
   /api/documents/{id}/share_links/:
     get:
@@ -1835,16 +1956,25 @@ paths:
                 type: string
                 format: binary
           description: ''
-  /api/documents/bulk_download/:
+  /api/documents/{id}/update_version/:
     post:
-      operationId: documents_bulk_download_create
+      operationId: documents_update_version
+      description: Prefetch Django-Guardian permissions for a list before serialization,
+        to avoid N+1 queries.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this document.
+        required: true
       tags:
       - documents
       requestBody:
         content:
-          application/json:
+          multipart/form-data:
             schema:
-              $ref: '#/components/schemas/BulkDownloadRequest'
+              $ref: '#/components/schemas/DocumentVersionRequest'
         required: true
       security:
       - PaperelessBasicAuthentication: []
@@ -1855,8 +1985,99 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/BulkDownload'
+                type: string
           description: ''
+  /api/documents/{id}/versions/{version_id}/:
+    patch:
+      operationId: documents_update_version_label
+      description: Prefetch Django-Guardian permissions for a list before serialization,
+        to avoid N+1 queries.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this document.
+        required: true
+      - in: path
+        name: version_id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - documents
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedDocumentVersionLabelRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedDocumentVersionLabelRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedDocumentVersionLabelRequest'
+      security:
+      - PaperelessBasicAuthentication: []
+      - tokenAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UpdateDocumentVersionLabelResult'
+          description: ''
+    delete:
+      operationId: documents_delete_version
+      description: Prefetch Django-Guardian permissions for a list before serialization,
+        to avoid N+1 queries.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this document.
+        required: true
+      - in: path
+        name: version_id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - documents
+      security:
+      - PaperelessBasicAuthentication: []
+      - tokenAuth: []
+      - cookieAuth: []
+      responses:
+        '204':
+          description: No response body
+  /api/documents/bulk_download/:
+    post:
+      operationId: bulk_download
+      description: Download multiple documents as a ZIP archive.
+      tags:
+      - documents
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BulkDownloadRequest'
+      security:
+      - PaperelessBasicAuthentication: []
+      - tokenAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/zip:
+              schema:
+                type: string
+                format: binary
+          description: ''
+        '403':
+          description: No response body
   /api/documents/bulk_edit/:
     post:
       operationId: bulk_edit
@@ -1882,6 +2103,79 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/BulkEditDocumentsResult'
+          description: ''
+  /api/documents/chat/:
+    post:
+      operationId: documents_chat_create
+      tags:
+      - documents
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChatStreamingRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/ChatStreamingRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ChatStreamingRequest'
+        required: true
+      security:
+      - PaperelessBasicAuthentication: []
+      - tokenAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChatStreaming'
+          description: ''
+  /api/documents/delete/:
+    post:
+      operationId: documents_delete
+      description: Move selected documents to trash
+      tags:
+      - documents
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeleteDocumentsRequest'
+      security:
+      - PaperelessBasicAuthentication: []
+      - tokenAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeleteDocumentsResult'
+          description: ''
+  /api/documents/edit_pdf/:
+    post:
+      operationId: documents_edit_pdf
+      description: Perform PDF edit operations on a selected document
+      tags:
+      - documents
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EditPdfDocumentsRequest'
+        required: true
+      security:
+      - PaperelessBasicAuthentication: []
+      - tokenAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EditPdfDocumentsResult'
           description: ''
   /api/documents/email/:
     post:
@@ -1920,6 +2214,52 @@ paths:
           description: No response body
         '500':
           description: No response body
+  /api/documents/merge/:
+    post:
+      operationId: documents_merge
+      description: Merge selected documents into a new document
+      tags:
+      - documents
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MergeDocumentsRequest'
+        required: true
+      security:
+      - PaperelessBasicAuthentication: []
+      - tokenAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MergeDocumentsResult'
+          description: ''
+  /api/documents/merge_as_versions/:
+    post:
+      operationId: documents_merge_as_versions
+      description: Merge selected documents as versions of a chosen root document
+      tags:
+      - documents
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MergeDocumentsAsVersionsRequest'
+        required: true
+      security:
+      - PaperelessBasicAuthentication: []
+      - tokenAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MergeDocumentsAsVersionsResult'
+          description: ''
   /api/documents/next_asn/:
     get:
       operationId: documents_next_asn_retrieve
@@ -1963,6 +2303,74 @@ paths:
               schema:
                 type: string
           description: ''
+  /api/documents/remove_password/:
+    post:
+      operationId: documents_remove_password
+      description: Remove password protection from selected PDFs
+      tags:
+      - documents
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RemovePasswordDocumentsRequest'
+        required: true
+      security:
+      - PaperelessBasicAuthentication: []
+      - tokenAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RemovePasswordDocumentsResult'
+          description: ''
+  /api/documents/reprocess/:
+    post:
+      operationId: documents_reprocess
+      description: Reprocess selected documents
+      tags:
+      - documents
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReprocessDocumentsRequest'
+      security:
+      - PaperelessBasicAuthentication: []
+      - tokenAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReprocessDocumentsResult'
+          description: ''
+  /api/documents/rotate/:
+    post:
+      operationId: documents_rotate
+      description: Rotate one or more documents
+      tags:
+      - documents
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RotateDocumentsRequest'
+        required: true
+      security:
+      - PaperelessBasicAuthentication: []
+      - tokenAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RotateDocumentsResult'
+          description: ''
   /api/documents/selection_data/:
     post:
       operationId: documents_selection_data_create
@@ -1973,11 +2381,10 @@ paths:
         content:
           multipart/form-data:
             schema:
-              $ref: '#/components/schemas/DocumentListRequest'
+              $ref: '#/components/schemas/DocumentSelectionRequest'
           application/json:
             schema:
-              $ref: '#/components/schemas/DocumentListRequest'
-        required: true
+              $ref: '#/components/schemas/DocumentSelectionRequest'
       security:
       - PaperelessBasicAuthentication: []
       - tokenAuth: []
@@ -2229,6 +2636,7 @@ paths:
   /api/mail_accounts/:
     get:
       operationId: mail_accounts_list
+      description: Pass a user object to serializer
       parameters:
       - name: page
         required: false
@@ -2257,6 +2665,7 @@ paths:
           description: ''
     post:
       operationId: mail_accounts_create
+      description: Pass a user object to serializer
       tags:
       - mail_accounts
       requestBody:
@@ -2285,6 +2694,7 @@ paths:
   /api/mail_accounts/{id}/:
     get:
       operationId: mail_accounts_retrieve
+      description: Pass a user object to serializer
       parameters:
       - in: path
         name: id
@@ -2307,6 +2717,7 @@ paths:
           description: ''
     put:
       operationId: mail_accounts_update
+      description: Pass a user object to serializer
       parameters:
       - in: path
         name: id
@@ -2341,6 +2752,7 @@ paths:
           description: ''
     patch:
       operationId: mail_accounts_partial_update
+      description: Pass a user object to serializer
       parameters:
       - in: path
         name: id
@@ -2374,6 +2786,7 @@ paths:
           description: ''
     delete:
       operationId: mail_accounts_destroy
+      description: Pass a user object to serializer
       parameters:
       - in: path
         name: id
@@ -2466,6 +2879,7 @@ paths:
   /api/mail_rules/:
     get:
       operationId: mail_rules_list
+      description: Pass a user object to serializer
       parameters:
       - name: page
         required: false
@@ -2494,6 +2908,7 @@ paths:
           description: ''
     post:
       operationId: mail_rules_create
+      description: Pass a user object to serializer
       tags:
       - mail_rules
       requestBody:
@@ -2522,6 +2937,7 @@ paths:
   /api/mail_rules/{id}/:
     get:
       operationId: mail_rules_retrieve
+      description: Pass a user object to serializer
       parameters:
       - in: path
         name: id
@@ -2544,6 +2960,7 @@ paths:
           description: ''
     put:
       operationId: mail_rules_update
+      description: Pass a user object to serializer
       parameters:
       - in: path
         name: id
@@ -2578,6 +2995,7 @@ paths:
           description: ''
     patch:
       operationId: mail_rules_partial_update
+      description: Pass a user object to serializer
       parameters:
       - in: path
         name: id
@@ -2611,6 +3029,7 @@ paths:
           description: ''
     delete:
       operationId: mail_rules_destroy
+      description: Pass a user object to serializer
       parameters:
       - in: path
         name: id
@@ -2643,6 +3062,7 @@ paths:
   /api/processed_mail/:
     get:
       operationId: processed_mail_list
+      description: Pass a user object to serializer
       parameters:
       - name: ordering
         required: false
@@ -2686,6 +3106,7 @@ paths:
   /api/processed_mail/{id}/:
     get:
       operationId: processed_mail_retrieve
+      description: Pass a user object to serializer
       parameters:
       - in: path
         name: id
@@ -2708,20 +3129,22 @@ paths:
           description: ''
   /api/processed_mail/bulk_delete/:
     post:
-      operationId: processed_mail_bulk_delete_create
+      operationId: processed_mail_bulk_delete
+      description: Delete multiple processed mail records by ID.
       tags:
       - processed_mail
       requestBody:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/ProcessedMailRequest'
+              $ref: '#/components/schemas/BulkDeleteMailRequestRequest'
           application/x-www-form-urlencoded:
             schema:
-              $ref: '#/components/schemas/ProcessedMailRequest'
+              $ref: '#/components/schemas/BulkDeleteMailRequestRequest'
           multipart/form-data:
             schema:
-              $ref: '#/components/schemas/ProcessedMailRequest'
+              $ref: '#/components/schemas/BulkDeleteMailRequestRequest'
+        required: true
       security:
       - PaperelessBasicAuthentication: []
       - tokenAuth: []
@@ -2731,8 +3154,12 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ProcessedMail'
+                $ref: '#/components/schemas/BulkDeleteMailResponse'
           description: ''
+        '400':
+          description: No response body
+        '403':
+          description: No response body
   /api/profile/:
     get:
       operationId: profile_retrieve
@@ -2939,7 +3366,19 @@ paths:
   /api/saved_views/:
     get:
       operationId: saved_views_list
+      description: Prefetch Django-Guardian permissions for a list before serialization,
+        to avoid N+1 queries.
       parameters:
+      - in: query
+        name: full_perms
+        schema:
+          type: boolean
+      - name: ordering
+        required: false
+        in: query
+        description: Which field to use when ordering the results.
+        schema:
+          type: string
       - name: page
         required: false
         in: query
@@ -2967,6 +3406,8 @@ paths:
           description: ''
     post:
       operationId: saved_views_create
+      description: Prefetch Django-Guardian permissions for a list before serialization,
+        to avoid N+1 queries.
       tags:
       - saved_views
       requestBody:
@@ -2995,7 +3436,13 @@ paths:
   /api/saved_views/{id}/:
     get:
       operationId: saved_views_retrieve
+      description: Prefetch Django-Guardian permissions for a list before serialization,
+        to avoid N+1 queries.
       parameters:
+      - in: query
+        name: full_perms
+        schema:
+          type: boolean
       - in: path
         name: id
         schema:
@@ -3017,6 +3464,8 @@ paths:
           description: ''
     put:
       operationId: saved_views_update
+      description: Prefetch Django-Guardian permissions for a list before serialization,
+        to avoid N+1 queries.
       parameters:
       - in: path
         name: id
@@ -3051,6 +3500,8 @@ paths:
           description: ''
     patch:
       operationId: saved_views_partial_update
+      description: Prefetch Django-Guardian permissions for a list before serialization,
+        to avoid N+1 queries.
       parameters:
       - in: path
         name: id
@@ -3084,6 +3535,8 @@ paths:
           description: ''
     delete:
       operationId: saved_views_destroy
+      description: Prefetch Django-Guardian permissions for a list before serialization,
+        to avoid N+1 queries.
       parameters:
       - in: path
         name: id
@@ -3158,6 +3611,277 @@ paths:
                 type: array
                 items:
                   type: string
+          description: ''
+  /api/share_link_bundles/:
+    get:
+      operationId: share_link_bundles_list
+      description: Pass a user object to serializer
+      parameters:
+      - in: query
+        name: created__date__gt
+        schema:
+          type: string
+          format: date
+      - in: query
+        name: created__date__gte
+        schema:
+          type: string
+          format: date
+      - in: query
+        name: created__date__lt
+        schema:
+          type: string
+          format: date
+      - in: query
+        name: created__date__lte
+        schema:
+          type: string
+          format: date
+      - in: query
+        name: created__day
+        schema:
+          type: number
+      - in: query
+        name: created__gt
+        schema:
+          type: string
+          format: date-time
+      - in: query
+        name: created__gte
+        schema:
+          type: string
+          format: date-time
+      - in: query
+        name: created__lt
+        schema:
+          type: string
+          format: date-time
+      - in: query
+        name: created__lte
+        schema:
+          type: string
+          format: date-time
+      - in: query
+        name: created__month
+        schema:
+          type: number
+      - in: query
+        name: created__year
+        schema:
+          type: number
+      - in: query
+        name: documents
+        schema:
+          type: integer
+      - in: query
+        name: expiration__date__gt
+        schema:
+          type: string
+          format: date
+      - in: query
+        name: expiration__date__gte
+        schema:
+          type: string
+          format: date
+      - in: query
+        name: expiration__date__lt
+        schema:
+          type: string
+          format: date
+      - in: query
+        name: expiration__date__lte
+        schema:
+          type: string
+          format: date
+      - in: query
+        name: expiration__day
+        schema:
+          type: number
+      - in: query
+        name: expiration__gt
+        schema:
+          type: string
+          format: date-time
+      - in: query
+        name: expiration__gte
+        schema:
+          type: string
+          format: date-time
+      - in: query
+        name: expiration__lt
+        schema:
+          type: string
+          format: date-time
+      - in: query
+        name: expiration__lte
+        schema:
+          type: string
+          format: date-time
+      - in: query
+        name: expiration__month
+        schema:
+          type: number
+      - in: query
+        name: expiration__year
+        schema:
+          type: number
+      - name: ordering
+        required: false
+        in: query
+        description: Which field to use when ordering the results.
+        schema:
+          type: string
+      - name: page
+        required: false
+        in: query
+        description: A page number within the paginated result set.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      - in: query
+        name: status
+        schema:
+          type: string
+          enum:
+          - failed
+          - pending
+          - processing
+          - ready
+        description: |-
+          * `pending` - Pending
+          * `processing` - Processing
+          * `ready` - Ready
+          * `failed` - Failed
+      tags:
+      - share_link_bundles
+      security:
+      - PaperelessBasicAuthentication: []
+      - tokenAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedShareLinkBundleList'
+          description: ''
+    post:
+      operationId: share_link_bundles_create
+      description: Pass a user object to serializer
+      tags:
+      - share_link_bundles
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ShareLinkBundleRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/ShareLinkBundleRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ShareLinkBundleRequest'
+        required: true
+      security:
+      - PaperelessBasicAuthentication: []
+      - tokenAuth: []
+      - cookieAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ShareLinkBundle'
+          description: ''
+  /api/share_link_bundles/{id}/:
+    get:
+      operationId: share_link_bundles_retrieve
+      description: Pass a user object to serializer
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this share link bundle.
+        required: true
+      tags:
+      - share_link_bundles
+      security:
+      - PaperelessBasicAuthentication: []
+      - tokenAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ShareLinkBundle'
+          description: ''
+    delete:
+      operationId: share_link_bundles_destroy
+      description: Pass a user object to serializer
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this share link bundle.
+        required: true
+      tags:
+      - share_link_bundles
+      security:
+      - PaperelessBasicAuthentication: []
+      - tokenAuth: []
+      - cookieAuth: []
+      responses:
+        '204':
+          description: No response body
+  /api/share_link_bundles/{id}/rebuild/:
+    post:
+      operationId: share_link_bundles_rebuild
+      description: Reset and re-queue a share link bundle for processing.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this share link bundle.
+        required: true
+      tags:
+      - share_link_bundles
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ShareLinkBundleRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/ShareLinkBundleRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ShareLinkBundleRequest'
+        required: true
+      security:
+      - PaperelessBasicAuthentication: []
+      - tokenAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ShareLinkBundle'
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RebuildBundleError'
           description: ''
   /api/share_links/:
     get:
@@ -3637,21 +4361,21 @@ paths:
           description: No response body
   /api/storage_paths/test/:
     post:
-      operationId: storage_paths_test_create
-      description: Test storage path against a document
+      operationId: storage_paths_test
+      description: Test a storage path template against a document.
       tags:
       - storage_paths
       requestBody:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/StoragePathRequest'
+              $ref: '#/components/schemas/StoragePathTestRequest'
           application/x-www-form-urlencoded:
             schema:
-              $ref: '#/components/schemas/StoragePathRequest'
+              $ref: '#/components/schemas/StoragePathTestRequest'
           multipart/form-data:
             schema:
-              $ref: '#/components/schemas/StoragePathRequest'
+              $ref: '#/components/schemas/StoragePathTestRequest'
         required: true
       security:
       - PaperelessBasicAuthentication: []
@@ -3662,7 +4386,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/StoragePath'
+                type: string
           description: ''
   /api/tags/:
     get:
@@ -3891,6 +4615,28 @@ paths:
         schema:
           type: boolean
         description: Acknowledged
+      - in: query
+        name: date_created_after
+        schema:
+          type: string
+          format: date-time
+        description: Created After
+      - in: query
+        name: date_created_before
+        schema:
+          type: string
+          format: date-time
+        description: Created Before
+      - in: query
+        name: is_complete
+        schema:
+          type: boolean
+        description: Is Complete
+      - in: query
+        name: name
+        schema:
+          type: string
+        description: Name
       - name: ordering
         required: false
         in: query
@@ -3898,65 +4644,314 @@ paths:
         schema:
           type: string
       - in: query
-        name: status
+        name: owner
+        schema:
+          type: integer
+      - name: page
+        required: false
+        in: query
+        description: A page number within the paginated result set.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      - in: query
+        name: result
         schema:
           type: string
-          title: Task State
-          enum:
-          - FAILURE
-          - PENDING
-          - RECEIVED
-          - RETRY
-          - REVOKED
-          - STARTED
-          - SUCCESS
+        description: Result
+      - in: query
+        name: status
+        schema:
+          type: array
+          items:
+            type: string
+            enum:
+            - failure
+            - pending
+            - revoked
+            - started
+            - success
         description: |-
-          Current state of the task being run
+          Status
 
-          * `FAILURE` - FAILURE
-          * `PENDING` - PENDING
-          * `RECEIVED` - RECEIVED
-          * `RETRY` - RETRY
-          * `REVOKED` - REVOKED
-          * `STARTED` - STARTED
-          * `SUCCESS` - SUCCESS
+          * `pending` - Pending
+          * `started` - Started
+          * `success` - Success
+          * `failure` - Failure
+          * `revoked` - Revoked
+        explode: true
+        style: form
       - in: query
         name: task_id
         schema:
           type: string
         description: Filter tasks by Celery UUID
       - in: query
-        name: task_name
+        name: task_type
         schema:
-          type: string
-          nullable: true
-          enum:
-          - check_sanity
-          - consume_file
-          - index_optimize
-          - train_classifier
+          type: array
+          items:
+            type: string
+            enum:
+            - apply_ai_suggestions
+            - build_share_link
+            - bulk_delete
+            - bulk_update
+            - check_workflows
+            - consume_file
+            - empty_trash
+            - index_optimize
+            - llm_index
+            - mail_fetch
+            - reprocess_document
+            - sanity_check
+            - train_classifier
         description: |-
-          Name of the task that was run
+          Task Type
 
           * `consume_file` - Consume File
           * `train_classifier` - Train Classifier
-          * `check_sanity` - Check Sanity
+          * `sanity_check` - Sanity Check
           * `index_optimize` - Index Optimize
+          * `mail_fetch` - Mail Fetch
+          * `llm_index` - LLM Index
+          * `empty_trash` - Empty Trash
+          * `check_workflows` - Check Workflows
+          * `bulk_update` - Bulk Update
+          * `reprocess_document` - Reprocess Document
+          * `build_share_link` - Build Share Link
+          * `bulk_delete` - Bulk Delete
+          * `apply_ai_suggestions` - Apply AI Suggestions
+        explode: true
+        style: form
       - in: query
-        name: type
+        name: trigger_source
+        schema:
+          type: array
+          items:
+            type: string
+            enum:
+            - api_upload
+            - email_consume
+            - folder_consume
+            - manual
+            - scheduled
+            - system
+            - web_ui
+        description: |-
+          Trigger Source
+
+          * `scheduled` - Scheduled
+          * `web_ui` - Web UI
+          * `api_upload` - API Upload
+          * `folder_consume` - Folder Consume
+          * `email_consume` - Email Consume
+          * `system` - System
+          * `manual` - Manual
+        explode: true
+        style: form
+      tags:
+      - tasks
+      security:
+      - PaperelessBasicAuthentication: []
+      - tokenAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedTaskSerializerV10List'
+          description: ''
+  /api/tasks/{id}/:
+    get:
+      operationId: tasks_retrieve
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this Task.
+        required: true
+      tags:
+      - tasks
+      security:
+      - PaperelessBasicAuthentication: []
+      - tokenAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TaskSerializerV10'
+          description: ''
+  /api/tasks/acknowledge/:
+    post:
+      operationId: acknowledge_tasks
+      description: Acknowledge a list of tasks, or all visible unacknowledged tasks
+      tags:
+      - tasks
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AcknowledgeTasksViewRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/AcknowledgeTasksViewRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/AcknowledgeTasksViewRequest'
+      security:
+      - PaperelessBasicAuthentication: []
+      - tokenAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AcknowledgeTasks'
+          description: ''
+  /api/tasks/active/:
+    get:
+      operationId: tasks_active_list
+      description: Currently pending and running tasks (capped at 50).
+      parameters:
+      - in: query
+        name: acknowledged
+        schema:
+          type: boolean
+        description: Acknowledged
+      - in: query
+        name: date_created_after
         schema:
           type: string
-          title: Task Type
-          enum:
-          - auto_task
-          - manual_task
-          - scheduled_task
+          format: date-time
+        description: Created After
+      - in: query
+        name: date_created_before
+        schema:
+          type: string
+          format: date-time
+        description: Created Before
+      - in: query
+        name: is_complete
+        schema:
+          type: boolean
+        description: Is Complete
+      - in: query
+        name: name
+        schema:
+          type: string
+        description: Name
+      - name: ordering
+        required: false
+        in: query
+        description: Which field to use when ordering the results.
+        schema:
+          type: string
+      - in: query
+        name: owner
+        schema:
+          type: integer
+      - in: query
+        name: result
+        schema:
+          type: string
+        description: Result
+      - in: query
+        name: status
+        schema:
+          type: array
+          items:
+            type: string
+            enum:
+            - failure
+            - pending
+            - revoked
+            - started
+            - success
         description: |-
-          The type of task that was run
+          Status
 
-          * `auto_task` - Auto Task
-          * `scheduled_task` - Scheduled Task
-          * `manual_task` - Manual Task
+          * `pending` - Pending
+          * `started` - Started
+          * `success` - Success
+          * `failure` - Failure
+          * `revoked` - Revoked
+        explode: true
+        style: form
+      - in: query
+        name: task_type
+        schema:
+          type: array
+          items:
+            type: string
+            enum:
+            - apply_ai_suggestions
+            - build_share_link
+            - bulk_delete
+            - bulk_update
+            - check_workflows
+            - consume_file
+            - empty_trash
+            - index_optimize
+            - llm_index
+            - mail_fetch
+            - reprocess_document
+            - sanity_check
+            - train_classifier
+        description: |-
+          Task Type
+
+          * `consume_file` - Consume File
+          * `train_classifier` - Train Classifier
+          * `sanity_check` - Sanity Check
+          * `index_optimize` - Index Optimize
+          * `mail_fetch` - Mail Fetch
+          * `llm_index` - LLM Index
+          * `empty_trash` - Empty Trash
+          * `check_workflows` - Check Workflows
+          * `bulk_update` - Bulk Update
+          * `reprocess_document` - Reprocess Document
+          * `build_share_link` - Build Share Link
+          * `bulk_delete` - Bulk Delete
+          * `apply_ai_suggestions` - Apply AI Suggestions
+        explode: true
+        style: form
+      - in: query
+        name: trigger_source
+        schema:
+          type: array
+          items:
+            type: string
+            enum:
+            - api_upload
+            - email_consume
+            - folder_consume
+            - manual
+            - scheduled
+            - system
+            - web_ui
+        description: |-
+          Trigger Source
+
+          * `scheduled` - Scheduled
+          * `web_ui` - Web UI
+          * `api_upload` - API Upload
+          * `folder_consume` - Folder Consume
+          * `email_consume` - Email Consume
+          * `system` - System
+          * `manual` - Manual
+        explode: true
+        style: form
       tags:
       - tasks
       security:
@@ -3970,95 +4965,25 @@ paths:
               schema:
                 type: array
                 items:
-                  $ref: '#/components/schemas/TasksView'
+                  $ref: '#/components/schemas/TaskSerializerV10'
           description: ''
-  /api/tasks/{id}/:
-    get:
-      operationId: tasks_retrieve
-      parameters:
-      - in: path
-        name: id
-        schema:
-          type: integer
-        description: A unique integer value identifying this paperless task.
-        required: true
-      - in: query
-        name: task_id
-        schema:
-          type: string
-        description: Filter tasks by Celery UUID
-      tags:
-      - tasks
-      security:
-      - PaperelessBasicAuthentication: []
-      - tokenAuth: []
-      - cookieAuth: []
-      responses:
-        '200':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/TasksView'
-          description: ''
-  /api/tasks/acknowledge/:
-    post:
-      operationId: acknowledge_tasks
-      description: Acknowledge a list of tasks
-      parameters:
-      - in: query
-        name: task_id
-        schema:
-          type: string
-        description: Filter tasks by Celery UUID
-      tags:
-      - tasks
-      requestBody:
-        content:
-          application/json:
-            schema:
-              type: object
-              properties:
-                tasks:
-                  type: array
-                  items:
-                    type: integer
-              required:
-              - tasks
-      security:
-      - PaperelessBasicAuthentication: []
-      - tokenAuth: []
-      - cookieAuth: []
-      responses:
-        '200':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/AcknowledgeTasks'
-          description: ''
-        '400':
-          description: No response body
   /api/tasks/run/:
     post:
-      operationId: tasks_run_create
-      parameters:
-      - in: query
-        name: task_id
-        schema:
-          type: string
-        description: Filter tasks by Celery UUID
+      operationId: run_task
+      description: Manually dispatch a background task. Superuser only.
       tags:
       - tasks
       requestBody:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/TasksViewRequest'
+              $ref: '#/components/schemas/RunTaskRequest'
           application/x-www-form-urlencoded:
             schema:
-              $ref: '#/components/schemas/TasksViewRequest'
+              $ref: '#/components/schemas/RunTaskRequest'
           multipart/form-data:
             schema:
-              $ref: '#/components/schemas/TasksViewRequest'
+              $ref: '#/components/schemas/RunTaskRequest'
         required: true
       security:
       - PaperelessBasicAuthentication: []
@@ -4069,7 +4994,188 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/TasksView'
+                $ref: '#/components/schemas/RunTask'
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RunTaskError'
+          description: ''
+  /api/tasks/status_counts/:
+    get:
+      operationId: tasks_status_counts_retrieve
+      description: Aggregated task counts for task UI sections.
+      tags:
+      - tasks
+      security:
+      - PaperelessBasicAuthentication: []
+      - tokenAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TaskStatusCounts'
+          description: ''
+  /api/tasks/summary/:
+    get:
+      operationId: tasks_summary_list
+      description: Aggregated task statistics per task_type over the last N days (default
+        30).
+      parameters:
+      - in: query
+        name: acknowledged
+        schema:
+          type: boolean
+        description: Acknowledged
+      - in: query
+        name: date_created_after
+        schema:
+          type: string
+          format: date-time
+        description: Created After
+      - in: query
+        name: date_created_before
+        schema:
+          type: string
+          format: date-time
+        description: Created Before
+      - in: query
+        name: days
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 365
+          default: 30
+        description: Number of days to include in aggregation (default 30, min 1,
+          max 365)
+      - in: query
+        name: is_complete
+        schema:
+          type: boolean
+        description: Is Complete
+      - in: query
+        name: name
+        schema:
+          type: string
+        description: Name
+      - name: ordering
+        required: false
+        in: query
+        description: Which field to use when ordering the results.
+        schema:
+          type: string
+      - in: query
+        name: owner
+        schema:
+          type: integer
+      - in: query
+        name: result
+        schema:
+          type: string
+        description: Result
+      - in: query
+        name: status
+        schema:
+          type: array
+          items:
+            type: string
+            enum:
+            - failure
+            - pending
+            - revoked
+            - started
+            - success
+        description: |-
+          Status
+
+          * `pending` - Pending
+          * `started` - Started
+          * `success` - Success
+          * `failure` - Failure
+          * `revoked` - Revoked
+        explode: true
+        style: form
+      - in: query
+        name: task_type
+        schema:
+          type: array
+          items:
+            type: string
+            enum:
+            - apply_ai_suggestions
+            - build_share_link
+            - bulk_delete
+            - bulk_update
+            - check_workflows
+            - consume_file
+            - empty_trash
+            - index_optimize
+            - llm_index
+            - mail_fetch
+            - reprocess_document
+            - sanity_check
+            - train_classifier
+        description: |-
+          Task Type
+
+          * `consume_file` - Consume File
+          * `train_classifier` - Train Classifier
+          * `sanity_check` - Sanity Check
+          * `index_optimize` - Index Optimize
+          * `mail_fetch` - Mail Fetch
+          * `llm_index` - LLM Index
+          * `empty_trash` - Empty Trash
+          * `check_workflows` - Check Workflows
+          * `bulk_update` - Bulk Update
+          * `reprocess_document` - Reprocess Document
+          * `build_share_link` - Build Share Link
+          * `bulk_delete` - Bulk Delete
+          * `apply_ai_suggestions` - Apply AI Suggestions
+        explode: true
+        style: form
+      - in: query
+        name: trigger_source
+        schema:
+          type: array
+          items:
+            type: string
+            enum:
+            - api_upload
+            - email_consume
+            - folder_consume
+            - manual
+            - scheduled
+            - system
+            - web_ui
+        description: |-
+          Trigger Source
+
+          * `scheduled` - Scheduled
+          * `web_ui` - Web UI
+          * `api_upload` - API Upload
+          * `folder_consume` - Folder Consume
+          * `email_consume` - Email Consume
+          * `system` - System
+          * `manual` - Manual
+        explode: true
+        style: form
+      tags:
+      - tasks
+      security:
+      - PaperelessBasicAuthentication: []
+      - tokenAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/TaskSummary'
           description: ''
   /api/token/:
     post:
@@ -4734,6 +5840,23 @@ paths:
     get:
       operationId: workflows_list
       parameters:
+      - in: query
+        name: enabled
+        schema:
+          type: boolean
+      - in: query
+        name: id
+        schema:
+          type: integer
+      - in: query
+        name: id__in
+        schema:
+          type: array
+          items:
+            type: integer
+        description: Multiple values may be separated by commas.
+        explode: false
+        style: form
       - name: page
         required: false
         in: query
@@ -4744,6 +5867,10 @@ paths:
         required: false
         in: query
         description: Number of results to return per page.
+        schema:
+          type: integer
+      - in: query
+        name: trigger_type
         schema:
           type: integer
       tags:
@@ -4896,6 +6023,59 @@ paths:
           description: No response body
 components:
   schemas:
+    AISuggestions:
+      type: object
+      properties:
+        title:
+          type: string
+          nullable: true
+        correspondents:
+          type: array
+          items:
+            type: integer
+        suggested_correspondents:
+          type: array
+          items:
+            type: string
+        tags:
+          type: array
+          items:
+            type: integer
+        suggested_tags:
+          type: array
+          items:
+            type: string
+        document_types:
+          type: array
+          items:
+            type: integer
+        suggested_document_types:
+          type: array
+          items:
+            type: string
+        storage_paths:
+          type: array
+          items:
+            type: integer
+        suggested_storage_paths:
+          type: array
+          items:
+            type: string
+        dates:
+          type: array
+          items:
+            type: string
+      required:
+      - correspondents
+      - dates
+      - document_types
+      - storage_paths
+      - suggested_correspondents
+      - suggested_document_types
+      - suggested_storage_paths
+      - suggested_tags
+      - tags
+      - title
     AccountTypeEnum:
       enum:
       - 1
@@ -4913,6 +6093,18 @@ components:
           type: integer
       required:
       - result
+    AcknowledgeTasksViewRequest:
+      type: object
+      properties:
+        tasks:
+          type: array
+          items:
+            type: integer
+          writeOnly: true
+        all:
+          type: boolean
+          writeOnly: true
+          default: false
     Actor:
       type: object
       properties:
@@ -4929,10 +6121,27 @@ components:
         id:
           type: integer
           readOnly: true
+        externally_configured_variables:
+          type: array
+          items:
+            type: string
+          readOnly: true
         user_args:
           nullable: true
         barcode_tag_mapping:
           nullable: true
+        llm_embedding_api_key:
+          type: string
+          nullable: true
+          maxLength: 1024
+        llm_api_key:
+          type: string
+          nullable: true
+          maxLength: 1024
+        remote_ocr_api_key:
+          type: string
+          nullable: true
+          maxLength: 1024
         output_type:
           nullable: true
           title: Sets the output PDF type
@@ -4942,8 +6151,9 @@ components:
           - $ref: '#/components/schemas/NullEnum'
         pages:
           type: integer
-          maximum: 2147483647
+          maximum: 9223372036854775807
           minimum: 1
+          format: int64
           nullable: true
           title: Do OCR from page 1 to this value
         language:
@@ -4958,17 +6168,18 @@ components:
           - $ref: '#/components/schemas/ModeEnum'
           - $ref: '#/components/schemas/BlankEnum'
           - $ref: '#/components/schemas/NullEnum'
-        skip_archive_file:
+        archive_file_generation:
           nullable: true
-          title: Controls the generation of an archive file
+          title: Controls archive file generation
           oneOf:
-          - $ref: '#/components/schemas/SkipArchiveFileEnum'
+          - $ref: '#/components/schemas/ArchiveFileGenerationEnum'
           - $ref: '#/components/schemas/BlankEnum'
           - $ref: '#/components/schemas/NullEnum'
         image_dpi:
           type: integer
-          maximum: 2147483647
+          maximum: 9223372036854775807
           minimum: 1
+          format: int64
           nullable: true
           title: Sets image DPI fallback value
         unpaper_clean:
@@ -5050,22 +6261,116 @@ components:
           title: Sets the barcode upscale factor
         barcode_dpi:
           type: integer
-          maximum: 2147483647
+          maximum: 9223372036854775807
           minimum: 1
+          format: int64
           nullable: true
           title: Sets the barcode DPI
         barcode_max_pages:
           type: integer
-          maximum: 2147483647
+          maximum: 9223372036854775807
           minimum: 1
+          format: int64
           nullable: true
           title: Sets the maximum pages for barcode
         barcode_enable_tag:
           type: boolean
           nullable: true
           title: Enables tag barcode
+        barcode_tag_split:
+          type: boolean
+          nullable: true
+          title: Enables splitting on tag barcodes
+        barcode_store_values:
+          type: boolean
+          nullable: true
+          title: Stores the values of detected barcodes
+        remote_ocr_engine:
+          nullable: true
+          title: Sets the remote OCR engine
+          oneOf:
+          - $ref: '#/components/schemas/RemoteOcrEngineEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+          - $ref: '#/components/schemas/NullEnum'
+        remote_ocr_endpoint:
+          type: string
+          nullable: true
+          title: Sets the remote OCR endpoint
+          maxLength: 256
+        remote_ocr_mode:
+          nullable: true
+          title: Sets which documents are sent to the remote OCR engine
+          oneOf:
+          - $ref: '#/components/schemas/RemoteOcrModeEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+          - $ref: '#/components/schemas/NullEnum'
+        ai_enabled:
+          type: boolean
+          nullable: true
+          title: Enables AI features
+        llm_embedding_backend:
+          nullable: true
+          title: Sets the LLM embedding backend
+          oneOf:
+          - $ref: '#/components/schemas/LlmEmbeddingBackendEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+          - $ref: '#/components/schemas/NullEnum'
+        llm_embedding_model:
+          type: string
+          nullable: true
+          title: Sets the LLM embedding model
+          maxLength: 128
+        llm_embedding_endpoint:
+          type: string
+          nullable: true
+          title: Sets the LLM embedding endpoint, optional
+          maxLength: 256
+        llm_embedding_chunk_size:
+          type: integer
+          maximum: 9223372036854775807
+          minimum: 1
+          format: int64
+          nullable: true
+          title: Sets the LLM embedding chunk size
+        llm_context_size:
+          type: integer
+          maximum: 9223372036854775807
+          minimum: 1
+          format: int64
+          nullable: true
+          title: Sets the LLM context size
+        llm_backend:
+          nullable: true
+          title: Sets the LLM backend
+          oneOf:
+          - $ref: '#/components/schemas/LlmBackendEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+          - $ref: '#/components/schemas/NullEnum'
+        llm_model:
+          type: string
+          nullable: true
+          title: Sets the LLM model
+          maxLength: 128
+        llm_endpoint:
+          type: string
+          nullable: true
+          title: Sets the LLM endpoint, optional
+          maxLength: 256
+        llm_output_language:
+          type: string
+          nullable: true
+          title: Sets the LLM output language
+          maxLength: 32
+        llm_request_timeout:
+          type: integer
+          maximum: 9223372036854775807
+          minimum: 1
+          format: int64
+          nullable: true
+          title: Sets the LLM timeout in seconds
       required:
       - barcode_tag_mapping
+      - externally_configured_variables
       - id
       - user_args
     ApplicationConfigurationRequest:
@@ -5075,6 +6380,21 @@ components:
           nullable: true
         barcode_tag_mapping:
           nullable: true
+        llm_embedding_api_key:
+          type: string
+          nullable: true
+          minLength: 1
+          maxLength: 1024
+        llm_api_key:
+          type: string
+          nullable: true
+          minLength: 1
+          maxLength: 1024
+        remote_ocr_api_key:
+          type: string
+          nullable: true
+          minLength: 1
+          maxLength: 1024
         output_type:
           nullable: true
           title: Sets the output PDF type
@@ -5084,8 +6404,9 @@ components:
           - $ref: '#/components/schemas/NullEnum'
         pages:
           type: integer
-          maximum: 2147483647
+          maximum: 9223372036854775807
           minimum: 1
+          format: int64
           nullable: true
           title: Do OCR from page 1 to this value
         language:
@@ -5100,17 +6421,18 @@ components:
           - $ref: '#/components/schemas/ModeEnum'
           - $ref: '#/components/schemas/BlankEnum'
           - $ref: '#/components/schemas/NullEnum'
-        skip_archive_file:
+        archive_file_generation:
           nullable: true
-          title: Controls the generation of an archive file
+          title: Controls archive file generation
           oneOf:
-          - $ref: '#/components/schemas/SkipArchiveFileEnum'
+          - $ref: '#/components/schemas/ArchiveFileGenerationEnum'
           - $ref: '#/components/schemas/BlankEnum'
           - $ref: '#/components/schemas/NullEnum'
         image_dpi:
           type: integer
-          maximum: 2147483647
+          maximum: 9223372036854775807
           minimum: 1
+          format: int64
           nullable: true
           title: Sets image DPI fallback value
         unpaper_clean:
@@ -5192,23 +6514,142 @@ components:
           title: Sets the barcode upscale factor
         barcode_dpi:
           type: integer
-          maximum: 2147483647
+          maximum: 9223372036854775807
           minimum: 1
+          format: int64
           nullable: true
           title: Sets the barcode DPI
         barcode_max_pages:
           type: integer
-          maximum: 2147483647
+          maximum: 9223372036854775807
           minimum: 1
+          format: int64
           nullable: true
           title: Sets the maximum pages for barcode
         barcode_enable_tag:
           type: boolean
           nullable: true
           title: Enables tag barcode
+        barcode_tag_split:
+          type: boolean
+          nullable: true
+          title: Enables splitting on tag barcodes
+        barcode_store_values:
+          type: boolean
+          nullable: true
+          title: Stores the values of detected barcodes
+        remote_ocr_engine:
+          nullable: true
+          title: Sets the remote OCR engine
+          oneOf:
+          - $ref: '#/components/schemas/RemoteOcrEngineEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+          - $ref: '#/components/schemas/NullEnum'
+        remote_ocr_endpoint:
+          type: string
+          nullable: true
+          title: Sets the remote OCR endpoint
+          maxLength: 256
+        remote_ocr_mode:
+          nullable: true
+          title: Sets which documents are sent to the remote OCR engine
+          oneOf:
+          - $ref: '#/components/schemas/RemoteOcrModeEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+          - $ref: '#/components/schemas/NullEnum'
+        ai_enabled:
+          type: boolean
+          nullable: true
+          title: Enables AI features
+        llm_embedding_backend:
+          nullable: true
+          title: Sets the LLM embedding backend
+          oneOf:
+          - $ref: '#/components/schemas/LlmEmbeddingBackendEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+          - $ref: '#/components/schemas/NullEnum'
+        llm_embedding_model:
+          type: string
+          nullable: true
+          title: Sets the LLM embedding model
+          maxLength: 128
+        llm_embedding_endpoint:
+          type: string
+          nullable: true
+          title: Sets the LLM embedding endpoint, optional
+          maxLength: 256
+        llm_embedding_chunk_size:
+          type: integer
+          maximum: 9223372036854775807
+          minimum: 1
+          format: int64
+          nullable: true
+          title: Sets the LLM embedding chunk size
+        llm_context_size:
+          type: integer
+          maximum: 9223372036854775807
+          minimum: 1
+          format: int64
+          nullable: true
+          title: Sets the LLM context size
+        llm_backend:
+          nullable: true
+          title: Sets the LLM backend
+          oneOf:
+          - $ref: '#/components/schemas/LlmBackendEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+          - $ref: '#/components/schemas/NullEnum'
+        llm_model:
+          type: string
+          nullable: true
+          title: Sets the LLM model
+          maxLength: 128
+        llm_endpoint:
+          type: string
+          nullable: true
+          title: Sets the LLM endpoint, optional
+          maxLength: 256
+        llm_output_language:
+          type: string
+          nullable: true
+          title: Sets the LLM output language
+          maxLength: 32
+        llm_request_timeout:
+          type: integer
+          maximum: 9223372036854775807
+          minimum: 1
+          format: int64
+          nullable: true
+          title: Sets the LLM timeout in seconds
       required:
       - barcode_tag_mapping
       - user_args
+    ArchiveFileGenerationEnum:
+      enum:
+      - auto
+      - always
+      - never
+      type: string
+      description: |-
+        * `auto` - auto
+        * `always` - always
+        * `never` - never
+    ArchiveMetadataEntry:
+      type: object
+      properties:
+        namespace:
+          type: string
+        prefix:
+          type: string
+        key:
+          type: string
+        value:
+          type: string
+      required:
+      - key
+      - namespace
+      - prefix
+      - value
     AssignCorrespondentFromEnum:
       enum:
       - 1
@@ -5239,6 +6680,96 @@ components:
       description: |-
         * `1` - Only process attachments.
         * `2` - Process all files, including 'inline' attachments.
+    BarcodeFormatEnum:
+      enum:
+      - Codabar
+      - Code39
+      - Code39Std
+      - Code39Ext
+      - Code32
+      - PZN
+      - Code93
+      - Code128
+      - ITF
+      - ITF14
+      - DataBar
+      - DataBarOmni
+      - DataBarStk
+      - DataBarStkOmni
+      - DataBarLtd
+      - DataBarExp
+      - DataBarExpStk
+      - EANUPC
+      - EAN13
+      - EAN8
+      - EAN5
+      - EAN2
+      - ISBN
+      - UPCA
+      - UPCE
+      - Telepen
+      - TelepenAlpha
+      - TelepenNumeric
+      - OtherBarcode
+      - DXFilmEdge
+      - PDF417
+      - CompactPDF417
+      - MicroPDF417
+      - Aztec
+      - AztecCode
+      - AztecRune
+      - QRCode
+      - QRCodeModel1
+      - QRCodeModel2
+      - MicroQRCode
+      - RMQRCode
+      - DataMatrix
+      - MaxiCode
+      type: string
+      description: |-
+        * `Codabar` - Codabar
+        * `Code39` - Code 39
+        * `Code39Std` - Code 39 Standard
+        * `Code39Ext` - Code 39 Extended
+        * `Code32` - Code 32
+        * `PZN` - Pharmazentralnummer
+        * `Code93` - Code 93
+        * `Code128` - Code 128
+        * `ITF` - ITF
+        * `ITF14` - ITF-14
+        * `DataBar` - DataBar
+        * `DataBarOmni` - DataBar Omni
+        * `DataBarStk` - DataBar Stacked
+        * `DataBarStkOmni` - DataBar Stacked Omni
+        * `DataBarLtd` - DataBar Limited
+        * `DataBarExp` - DataBar Expanded
+        * `DataBarExpStk` - DataBar Expanded Stacked
+        * `EANUPC` - EAN/UPC
+        * `EAN13` - EAN-13
+        * `EAN8` - EAN-8
+        * `EAN5` - EAN-5
+        * `EAN2` - EAN-2
+        * `ISBN` - ISBN
+        * `UPCA` - UPC-A
+        * `UPCE` - UPC-E
+        * `Telepen` - Telepen
+        * `TelepenAlpha` - Telepen Alpha
+        * `TelepenNumeric` - Telepen Numeric
+        * `OtherBarcode` - Other barcode
+        * `DXFilmEdge` - DX Film Edge
+        * `PDF417` - PDF417
+        * `CompactPDF417` - Compact PDF417
+        * `MicroPDF417` - MicroPDF417
+        * `Aztec` - Aztec
+        * `AztecCode` - Aztec Code
+        * `AztecRune` - Aztec Rune
+        * `QRCode` - QR Code
+        * `QRCodeModel1` - QR Code Model 1
+        * `QRCodeModel2` - QR Code Model 2
+        * `MicroQRCode` - Micro QR Code
+        * `RMQRCode` - rMQR Code
+        * `DataMatrix` - Data Matrix
+        * `MaxiCode` - MaxiCode
     BasicUser:
       type: object
       properties:
@@ -5281,24 +6812,44 @@ components:
     BlankEnum:
       enum:
       - ''
-    BulkDownload:
+    BulkDeleteMailRequestRequest:
       type: object
       properties:
-        content:
-          allOf:
-          - $ref: '#/components/schemas/ContentEnum'
-          default: archive
-        compression:
-          allOf:
-          - $ref: '#/components/schemas/CompressionEnum'
-          default: none
-        follow_formatting:
-          type: boolean
-          default: false
+        mail_ids:
+          type: array
+          items:
+            type: integer
+      required:
+      - mail_ids
+    BulkDeleteMailResponse:
+      type: object
+      properties:
+        result:
+          type: string
+        deleted_mail_ids:
+          type: array
+          items:
+            type: integer
+      required:
+      - deleted_mail_ids
+      - result
     BulkDownloadRequest:
       type: object
       properties:
         documents:
+          type: array
+          items:
+            type: integer
+          writeOnly: true
+        all:
+          type: boolean
+          writeOnly: true
+          default: false
+        filters:
+          type: object
+          additionalProperties: {}
+          writeOnly: true
+        excluded_documents:
           type: array
           items:
             type: integer
@@ -5314,15 +6865,16 @@ components:
         follow_formatting:
           type: boolean
           default: false
-      required:
-      - documents
     BulkEditDocumentsResult:
       type: object
       properties:
         result:
           type: string
+        task_id:
+          type: string
       required:
       - result
+      - task_id
     BulkEditObjectsRequest:
       type: object
       properties:
@@ -5330,6 +6882,14 @@ components:
           type: array
           items:
             type: integer
+          writeOnly: true
+        all:
+          type: boolean
+          writeOnly: true
+          default: false
+        filters:
+          type: object
+          additionalProperties: {}
           writeOnly: true
         object_type:
           allOf:
@@ -5343,8 +6903,8 @@ components:
           type: integer
           nullable: true
         permissions:
-          type: object
-          additionalProperties: {}
+          allOf:
+          - $ref: '#/components/schemas/SetPermissionsRequest'
           writeOnly: true
           title: Set permissions
         merge:
@@ -5353,12 +6913,24 @@ components:
           default: false
       required:
       - object_type
-      - objects
       - operation
     BulkEditRequest:
       type: object
       properties:
         documents:
+          type: array
+          items:
+            type: integer
+          writeOnly: true
+        all:
+          type: boolean
+          writeOnly: true
+          default: false
+        filters:
+          type: object
+          additionalProperties: {}
+          writeOnly: true
+        excluded_documents:
           type: array
           items:
             type: integer
@@ -5372,8 +6944,10 @@ components:
           additionalProperties: {}
           writeOnly: true
           default: {}
+        from_webui:
+          type: boolean
+          default: false
       required:
-      - documents
       - method
     BulkEditResult:
       type: object
@@ -5382,6 +6956,29 @@ components:
           type: string
       required:
       - result
+    ChatStreaming:
+      type: object
+      properties:
+        q:
+          type: string
+          maxLength: 4000
+        document_id:
+          type: integer
+          nullable: true
+      required:
+      - q
+    ChatStreamingRequest:
+      type: object
+      properties:
+        q:
+          type: string
+          minLength: 1
+          maxLength: 4000
+        document_id:
+          type: integer
+          nullable: true
+      required:
+      - q
     Classifier:
       type: object
       properties:
@@ -5461,7 +7058,7 @@ components:
           allOf:
           - $ref: '#/components/schemas/MatchingAlgorithm'
           minimum: 0
-          maximum: 2147483647
+          maximum: 9223372036854775807
         is_insensitive:
           type: boolean
         document_count:
@@ -5535,37 +7132,15 @@ components:
           allOf:
           - $ref: '#/components/schemas/MatchingAlgorithm'
           minimum: 0
-          maximum: 2147483647
+          maximum: 9223372036854775807
         is_insensitive:
           type: boolean
         owner:
           type: integer
           nullable: true
         set_permissions:
-          type: object
-          properties:
-            view:
-              type: object
-              properties:
-                users:
-                  type: array
-                  items:
-                    type: integer
-                groups:
-                  type: array
-                  items:
-                    type: integer
-            change:
-              type: object
-              properties:
-                users:
-                  type: array
-                  items:
-                    type: integer
-                groups:
-                  type: array
-                  items:
-                    type: integer
+          allOf:
+          - $ref: '#/components/schemas/SetPermissionsRequest'
           writeOnly: true
       required:
       - name
@@ -5699,6 +7274,40 @@ components:
       - status
       - type
       - url
+    DeleteDocumentsRequest:
+      type: object
+      properties:
+        documents:
+          type: array
+          items:
+            type: integer
+          writeOnly: true
+        all:
+          type: boolean
+          writeOnly: true
+          default: false
+        filters:
+          type: object
+          additionalProperties: {}
+          writeOnly: true
+        excluded_documents:
+          type: array
+          items:
+            type: integer
+          writeOnly: true
+        from_webui:
+          type: boolean
+          default: false
+    DeleteDocumentsResult:
+      type: object
+      properties:
+        result:
+          type: string
+        task_id:
+          type: string
+      required:
+      - result
+      - task_id
     DisplayModeEnum:
       enum:
       - table
@@ -5754,6 +7363,7 @@ components:
         deleted_at:
           type: string
           format: date-time
+          readOnly: true
           nullable: true
         archive_serial_number:
           type: integer
@@ -5769,6 +7379,11 @@ components:
         archived_file_name:
           type: string
           nullable: true
+          readOnly: true
+        duplicate_documents:
+          type: array
+          items:
+            $ref: '#/components/schemas/DuplicateDocumentSummary'
           readOnly: true
         owner:
           type: integer
@@ -5821,11 +7436,21 @@ components:
         mime_type:
           type: string
           readOnly: true
+        root_document:
+          type: integer
+          readOnly: true
+        versions:
+          type: array
+          items:
+            $ref: '#/components/schemas/DocumentVersionInfo'
+          readOnly: true
       required:
       - added
       - archived_file_name
       - correspondent
+      - deleted_at
       - document_type
+      - duplicate_documents
       - id
       - is_shared_by_requester
       - mime_type
@@ -5834,19 +7459,28 @@ components:
       - original_file_name
       - page_count
       - permissions
+      - root_document
       - storage_path
       - tags
       - user_can_change
-    DocumentListRequest:
+      - versions
+    DocumentBarcode:
       type: object
       properties:
-        documents:
-          type: array
-          items:
-            type: integer
-          writeOnly: true
+        page:
+          type: integer
+          maximum: 9223372036854775807
+          minimum: 0
+          format: int64
+          description: Page of the original file, starting at 1
+        value:
+          type: string
+        format:
+          $ref: '#/components/schemas/BarcodeFormatEnum'
       required:
-      - documents
+      - format
+      - page
+      - value
     DocumentRequest:
       type: object
       description: Adds update nested feature
@@ -5878,10 +7512,6 @@ components:
           type: string
           format: date
           deprecated: true
-        deleted_at:
-          type: string
-          format: date-time
-          nullable: true
         archive_serial_number:
           type: integer
           maximum: 4294967295
@@ -5893,30 +7523,8 @@ components:
           type: integer
           nullable: true
         set_permissions:
-          type: object
-          properties:
-            view:
-              type: object
-              properties:
-                users:
-                  type: array
-                  items:
-                    type: integer
-                groups:
-                  type: array
-                  items:
-                    type: integer
-            change:
-              type: object
-              properties:
-                users:
-                  type: array
-                  items:
-                    type: integer
-                groups:
-                  type: array
-                  items:
-                    type: integer
+          allOf:
+          - $ref: '#/components/schemas/SetPermissionsRequest'
           writeOnly: true
         custom_fields:
           type: array
@@ -5932,6 +7540,34 @@ components:
       - document_type
       - storage_path
       - tags
+    DocumentRootResponse:
+      type: object
+      properties:
+        root_id:
+          type: integer
+      required:
+      - root_id
+    DocumentSelectionRequest:
+      type: object
+      properties:
+        documents:
+          type: array
+          items:
+            type: integer
+          writeOnly: true
+        all:
+          type: boolean
+          writeOnly: true
+          default: false
+        filters:
+          type: object
+          additionalProperties: {}
+          writeOnly: true
+        excluded_documents:
+          type: array
+          items:
+            type: integer
+          writeOnly: true
     DocumentType:
       type: object
       properties:
@@ -5951,7 +7587,7 @@ components:
           allOf:
           - $ref: '#/components/schemas/MatchingAlgorithm'
           minimum: 0
-          maximum: 2147483647
+          maximum: 9223372036854775807
         is_insensitive:
           type: boolean
         document_count:
@@ -6020,40 +7656,107 @@ components:
           allOf:
           - $ref: '#/components/schemas/MatchingAlgorithm'
           minimum: 0
-          maximum: 2147483647
+          maximum: 9223372036854775807
         is_insensitive:
           type: boolean
         owner:
           type: integer
           nullable: true
         set_permissions:
-          type: object
-          properties:
-            view:
-              type: object
-              properties:
-                users:
-                  type: array
-                  items:
-                    type: integer
-                groups:
-                  type: array
-                  items:
-                    type: integer
-            change:
-              type: object
-              properties:
-                users:
-                  type: array
-                  items:
-                    type: integer
-                groups:
-                  type: array
-                  items:
-                    type: integer
+          allOf:
+          - $ref: '#/components/schemas/SetPermissionsRequest'
           writeOnly: true
       required:
       - name
+    DocumentVersionInfo:
+      type: object
+      properties:
+        id:
+          type: integer
+        added:
+          type: string
+          format: date-time
+        version_label:
+          type: string
+          nullable: true
+        checksum:
+          type: string
+          nullable: true
+        is_root:
+          type: boolean
+      required:
+      - added
+      - id
+      - is_root
+    DocumentVersionRequest:
+      type: object
+      properties:
+        document:
+          type: string
+          format: binary
+          writeOnly: true
+        version_label:
+          type: string
+          nullable: true
+          maxLength: 64
+      required:
+      - document
+    DuplicateDocumentSummary:
+      type: object
+      properties:
+        id:
+          type: integer
+        title:
+          type: string
+        deleted_at:
+          type: string
+          format: date-time
+          nullable: true
+      required:
+      - deleted_at
+      - id
+      - title
+    EditPdfDocumentsRequest:
+      type: object
+      properties:
+        documents:
+          type: array
+          items:
+            type: integer
+          writeOnly: true
+        operations:
+          type: array
+          items:
+            $ref: '#/components/schemas/PdfEditOperationRequest'
+        delete_original:
+          type: boolean
+          default: false
+        update_document:
+          type: boolean
+          default: false
+        include_metadata:
+          type: boolean
+          default: true
+        source_mode:
+          type: string
+          minLength: 1
+          default: latest_version
+        from_webui:
+          type: boolean
+          default: false
+      required:
+      - documents
+      - operations
+    EditPdfDocumentsResult:
+      type: object
+      properties:
+        result:
+          type: string
+        task_id:
+          type: string
+      required:
+      - result
+      - task_id
     EmailDocumentRequestRequest:
       type: object
       properties:
@@ -6162,6 +7865,124 @@ components:
       required:
       - name
       - permissions
+    IconEnum:
+      enum:
+      - archive
+      - bank
+      - basket
+      - bell
+      - bookmark
+      - boxes
+      - briefcase
+      - building
+      - calculator
+      - calendar
+      - camera
+      - card-checklist
+      - cash
+      - chat-left-text
+      - check-circle
+      - clipboard
+      - clock-history
+      - credit-card
+      - download
+      - envelope
+      - exclamation-triangle
+      - file-earmark
+      - file-earmark-check
+      - file-earmark-lock
+      - file-earmark-medical
+      - file-earmark-person
+      - file-earmark-spreadsheet
+      - file-text
+      - files
+      - folder
+      - funnel
+      - gear
+      - globe2
+      - hash
+      - heart
+      - house
+      - inbox
+      - journals
+      - list-task
+      - newspaper
+      - paperclip
+      - people
+      - person
+      - printer
+      - receipt
+      - safe
+      - search
+      - send
+      - shop
+      - stack
+      - stars
+      - tag
+      - tags
+      - telephone
+      - truck
+      - upc-scan
+      - wallet2
+      type: string
+      description: |-
+        * `archive` - Archive
+        * `bank` - Bank
+        * `basket` - Basket
+        * `bell` - Bell
+        * `bookmark` - Bookmark
+        * `boxes` - Boxes
+        * `briefcase` - Briefcase
+        * `building` - Building
+        * `calculator` - Calculator
+        * `calendar` - Calendar
+        * `camera` - Camera
+        * `card-checklist` - Checklist
+        * `cash` - Cash
+        * `chat-left-text` - Chat
+        * `check-circle` - Check
+        * `clipboard` - Clipboard
+        * `clock-history` - Clock
+        * `credit-card` - Credit card
+        * `download` - Download
+        * `envelope` - Envelope
+        * `exclamation-triangle` - Warning
+        * `file-earmark` - File
+        * `file-earmark-check` - Checked file
+        * `file-earmark-lock` - Locked file
+        * `file-earmark-medical` - Medical file
+        * `file-earmark-person` - Person file
+        * `file-earmark-spreadsheet` - Spreadsheet
+        * `file-text` - Text file
+        * `files` - Files
+        * `folder` - Folder
+        * `funnel` - Filter
+        * `gear` - Gear
+        * `globe2` - Globe
+        * `hash` - Hash
+        * `heart` - Heart
+        * `house` - House
+        * `inbox` - Inbox
+        * `journals` - Journals
+        * `list-task` - Task list
+        * `newspaper` - Newspaper
+        * `paperclip` - Attachment
+        * `people` - People
+        * `person` - Person
+        * `printer` - Printer
+        * `receipt` - Receipt
+        * `safe` - Safe
+        * `search` - Search
+        * `send` - Send
+        * `shop` - Shop
+        * `stack` - Stack
+        * `stars` - Stars
+        * `tag` - Tag
+        * `tags` - Tags
+        * `telephone` - Telephone
+        * `truck` - Truck
+        * `upc-scan` - Barcode
+        * `wallet2` - Wallet
     ImapSecurityEnum:
       enum:
       - 1
@@ -6186,6 +8007,24 @@ components:
       - error
       - last_modified
       - status
+    LlmBackendEnum:
+      enum:
+      - openai-like
+      - ollama
+      type: string
+      description: |-
+        * `openai-like` - OpenAI-compatible
+        * `ollama` - Ollama
+    LlmEmbeddingBackendEnum:
+      enum:
+      - openai-like
+      - huggingface
+      - ollama
+      type: string
+      description: |-
+        * `openai-like` - OpenAI-compatible
+        * `huggingface` - Huggingface
+        * `ollama` - Ollama
     LogEntry:
       type: object
       properties:
@@ -6221,16 +8060,11 @@ components:
           maxLength: 256
         imap_port:
           type: integer
-          maximum: 2147483647
-          minimum: -2147483648
-          nullable: true
-          description: This is usually 143 for unencrypted and STARTTLS connections,
-            and 993 for SSL connections.
         imap_security:
           allOf:
           - $ref: '#/components/schemas/ImapSecurityEnum'
           minimum: 0
-          maximum: 2147483647
+          maximum: 9223372036854775807
         username:
           type: string
           maxLength: 256
@@ -6254,7 +8088,7 @@ components:
           allOf:
           - $ref: '#/components/schemas/AccountTypeEnum'
           minimum: 0
-          maximum: 2147483647
+          maximum: 9223372036854775807
         expiration:
           type: string
           format: date-time
@@ -6262,6 +8096,7 @@ components:
           description: 'The expiration date of the refresh token. '
       required:
       - id
+      - imap_port
       - imap_server
       - name
       - password
@@ -6286,16 +8121,11 @@ components:
           maxLength: 256
         imap_port:
           type: integer
-          maximum: 2147483647
-          minimum: -2147483648
-          nullable: true
-          description: This is usually 143 for unencrypted and STARTTLS connections,
-            and 993 for SSL connections.
         imap_security:
           allOf:
           - $ref: '#/components/schemas/ImapSecurityEnum'
           minimum: 0
-          maximum: 2147483647
+          maximum: 9223372036854775807
         username:
           type: string
           minLength: 1
@@ -6316,42 +8146,21 @@ components:
           type: integer
           nullable: true
         set_permissions:
-          type: object
-          properties:
-            view:
-              type: object
-              properties:
-                users:
-                  type: array
-                  items:
-                    type: integer
-                groups:
-                  type: array
-                  items:
-                    type: integer
-            change:
-              type: object
-              properties:
-                users:
-                  type: array
-                  items:
-                    type: integer
-                groups:
-                  type: array
-                  items:
-                    type: integer
+          allOf:
+          - $ref: '#/components/schemas/SetPermissionsRequest'
           writeOnly: true
         account_type:
           allOf:
           - $ref: '#/components/schemas/AccountTypeEnum'
           minimum: 0
-          maximum: 2147483647
+          maximum: 9223372036854775807
         expiration:
           type: string
           format: date-time
           nullable: true
           description: 'The expiration date of the refresh token. '
       required:
+      - imap_port
       - imap_server
       - name
       - password
@@ -6413,14 +8222,15 @@ components:
           maxLength: 256
         maximum_age:
           type: integer
-          maximum: 2147483647
+          maximum: 9223372036854775807
           minimum: 0
+          format: int64
           description: Specified in days.
         action:
           allOf:
           - $ref: '#/components/schemas/MailRuleActionEnum'
           minimum: 0
-          maximum: 2147483647
+          maximum: 9223372036854775807
         action_parameter:
           type: string
           nullable: true
@@ -6429,7 +8239,7 @@ components:
           allOf:
           - $ref: '#/components/schemas/AssignTitleFromEnum'
           minimum: 0
-          maximum: 2147483647
+          maximum: 9223372036854775807
         assign_tags:
           type: array
           items:
@@ -6439,7 +8249,7 @@ components:
           allOf:
           - $ref: '#/components/schemas/AssignCorrespondentFromEnum'
           minimum: 0
-          maximum: 2147483647
+          maximum: 9223372036854775807
         assign_correspondent:
           type: integer
           nullable: true
@@ -6460,23 +8270,28 @@ components:
             * `1` - Only process attachments.
             * `2` - Process all files, including 'inline' attachments.
           minimum: 0
-          maximum: 2147483647
+          maximum: 9223372036854775807
         consumption_scope:
           allOf:
           - $ref: '#/components/schemas/ConsumptionScopeEnum'
           minimum: 0
-          maximum: 2147483647
+          maximum: 9223372036854775807
         pdf_layout:
           allOf:
           - $ref: '#/components/schemas/PdfLayoutEnum'
           minimum: 0
-          maximum: 2147483647
+          maximum: 9223372036854775807
         owner:
           type: integer
           nullable: true
         user_can_change:
           type: boolean
           readOnly: true
+        stop_processing:
+          type: boolean
+          title: Stop processing further rules
+          description: If True, no further rules will be processed after this one
+            if any document is queued.
       required:
       - account
       - id
@@ -6545,14 +8360,15 @@ components:
           maxLength: 256
         maximum_age:
           type: integer
-          maximum: 2147483647
+          maximum: 9223372036854775807
           minimum: 0
+          format: int64
           description: Specified in days.
         action:
           allOf:
           - $ref: '#/components/schemas/MailRuleActionEnum'
           minimum: 0
-          maximum: 2147483647
+          maximum: 9223372036854775807
         action_parameter:
           type: string
           nullable: true
@@ -6562,7 +8378,7 @@ components:
           allOf:
           - $ref: '#/components/schemas/AssignTitleFromEnum'
           minimum: 0
-          maximum: 2147483647
+          maximum: 9223372036854775807
         assign_tags:
           type: array
           items:
@@ -6572,7 +8388,7 @@ components:
           allOf:
           - $ref: '#/components/schemas/AssignCorrespondentFromEnum'
           minimum: 0
-          maximum: 2147483647
+          maximum: 9223372036854775807
         assign_correspondent:
           type: integer
           nullable: true
@@ -6593,46 +8409,29 @@ components:
             * `1` - Only process attachments.
             * `2` - Process all files, including 'inline' attachments.
           minimum: 0
-          maximum: 2147483647
+          maximum: 9223372036854775807
         consumption_scope:
           allOf:
           - $ref: '#/components/schemas/ConsumptionScopeEnum'
           minimum: 0
-          maximum: 2147483647
+          maximum: 9223372036854775807
         pdf_layout:
           allOf:
           - $ref: '#/components/schemas/PdfLayoutEnum'
           minimum: 0
-          maximum: 2147483647
+          maximum: 9223372036854775807
         owner:
           type: integer
           nullable: true
         set_permissions:
-          type: object
-          properties:
-            view:
-              type: object
-              properties:
-                users:
-                  type: array
-                  items:
-                    type: integer
-                groups:
-                  type: array
-                  items:
-                    type: integer
-            change:
-              type: object
-              properties:
-                users:
-                  type: array
-                  items:
-                    type: integer
-                groups:
-                  type: array
-                  items:
-                    type: integer
+          allOf:
+          - $ref: '#/components/schemas/SetPermissionsRequest'
           writeOnly: true
+        stop_processing:
+          type: boolean
+          title: Stop processing further rules
+          description: If True, no further rules will be processed after this one
+            if any document is queued.
       required:
       - account
       - name
@@ -6654,6 +8453,72 @@ components:
         * `4` - Regular expression
         * `5` - Fuzzy word
         * `6` - Automatic
+    MergeDocumentsAsVersionsRequest:
+      type: object
+      properties:
+        documents:
+          type: array
+          items:
+            type: integer
+          writeOnly: true
+        root_document_id:
+          type: integer
+        from_webui:
+          type: boolean
+          default: false
+        version_label:
+          type: string
+          nullable: true
+          maxLength: 64
+      required:
+      - documents
+      - root_document_id
+    MergeDocumentsAsVersionsResult:
+      type: object
+      properties:
+        result:
+          type: string
+        task_id:
+          type: string
+      required:
+      - result
+      - task_id
+    MergeDocumentsRequest:
+      type: object
+      properties:
+        documents:
+          type: array
+          items:
+            type: integer
+          writeOnly: true
+        metadata_document_id:
+          type: integer
+          nullable: true
+        delete_originals:
+          type: boolean
+          default: false
+        archive_fallback:
+          type: boolean
+          default: false
+        source_mode:
+          type: string
+          minLength: 1
+          default: latest_version
+        from_webui:
+          type: boolean
+          default: false
+      required:
+      - documents
+    MergeDocumentsResult:
+      type: object
+      properties:
+        result:
+          type: string
+        task_id:
+          type: string
+      required:
+      - result
+      - task_id
     Metadata:
       type: object
       properties:
@@ -6668,26 +8533,33 @@ components:
         has_archive_version:
           type: boolean
         original_metadata:
-          type: object
-          additionalProperties: {}
+          type: array
+          items:
+            $ref: '#/components/schemas/OriginalMetadataEntry'
         archive_checksum:
           type: string
+          nullable: true
         archive_media_filename:
           type: string
+          nullable: true
         original_filename:
           type: string
         archive_size:
           type: integer
+          nullable: true
         archive_metadata:
-          type: object
-          additionalProperties: {}
+          type: array
+          items:
+            $ref: '#/components/schemas/ArchiveMetadataEntry'
+          nullable: true
         lang:
           type: string
+        barcodes:
+          type: array
+          items:
+            $ref: '#/components/schemas/DocumentBarcode'
       required:
-      - archive_checksum
-      - archive_media_filename
-      - archive_metadata
-      - archive_size
+      - barcodes
       - has_archive_version
       - lang
       - media_filename
@@ -6705,14 +8577,16 @@ components:
       - remove_tag
       - modify_tags
       - modify_custom_fields
+      - set_permissions
+      - run_workflow
       - delete
       - reprocess
-      - set_permissions
       - rotate
       - merge
+      - edit_pdf
+      - remove_password
       - split
       - delete_pages
-      - edit_pdf
       type: string
       description: |-
         * `set_correspondent` - set_correspondent
@@ -6722,19 +8596,22 @@ components:
         * `remove_tag` - remove_tag
         * `modify_tags` - modify_tags
         * `modify_custom_fields` - modify_custom_fields
+        * `set_permissions` - set_permissions
+        * `run_workflow` - run_workflow
         * `delete` - delete
         * `reprocess` - reprocess
-        * `set_permissions` - set_permissions
         * `rotate` - rotate
         * `merge` - merge
+        * `edit_pdf` - edit_pdf
+        * `remove_password` - remove_password
         * `split` - split
         * `delete_pages` - delete_pages
-        * `edit_pdf` - edit_pdf
     MigrationStatus:
       type: object
       properties:
         latest_migration:
           type: string
+          nullable: true
         unapplied_migrations:
           type: array
           items:
@@ -6744,24 +8621,36 @@ components:
       - unapplied_migrations
     ModeEnum:
       enum:
-      - skip
-      - redo
+      - auto
       - force
-      - skip_noarchive
+      - redo
+      - 'off'
       type: string
       description: |-
-        * `skip` - skip
-        * `redo` - redo
+        * `auto` - auto
         * `force` - force
-        * `skip_noarchive` - skip_noarchive
-    NoteCreateRequestRequest:
+        * `redo` - redo
+        * `off` - off
+    NoteCreateRequest:
       type: object
       properties:
         note:
           type: string
           minLength: 1
+        format:
+          allOf:
+          - $ref: '#/components/schemas/NoteFormatEnum'
+          default: plain
       required:
       - note
+    NoteFormatEnum:
+      enum:
+      - plain
+      - markdown
+      type: string
+      description: |-
+        * `plain` - Plain
+        * `markdown` - Markdown
     Notes:
       type: object
       properties:
@@ -6772,6 +8661,8 @@ components:
           type: string
           title: Content
           description: Note for the document
+        format:
+          $ref: '#/components/schemas/NoteFormatEnum'
         created:
           type: string
           format: date-time
@@ -6789,6 +8680,8 @@ components:
           type: string
           title: Content
           description: Note for the document
+        format:
+          $ref: '#/components/schemas/NoteFormatEnum'
         created:
           type: string
           format: date-time
@@ -6815,6 +8708,22 @@ components:
       description: |-
         * `set_permissions` - set_permissions
         * `delete` - delete
+    OriginalMetadataEntry:
+      type: object
+      properties:
+        namespace:
+          type: string
+        prefix:
+          type: string
+        key:
+          type: string
+        value:
+          type: string
+      required:
+      - key
+      - namespace
+      - prefix
+      - value
     OutputTypeEnum:
       enum:
       - pdf
@@ -6852,11 +8761,6 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Correspondent'
-        all:
-          type: array
-          example: '[1, 2, 3]'
-          items:
-            type: integer
     PaginatedCustomFieldList:
       type: object
       required:
@@ -6880,11 +8784,6 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/CustomField'
-        all:
-          type: array
-          example: '[1, 2, 3]'
-          items:
-            type: integer
     PaginatedDocumentList:
       type: object
       required:
@@ -6908,11 +8807,6 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Document'
-        all:
-          type: array
-          example: '[1, 2, 3]'
-          items:
-            type: integer
     PaginatedDocumentTypeList:
       type: object
       required:
@@ -6936,11 +8830,6 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/DocumentType'
-        all:
-          type: array
-          example: '[1, 2, 3]'
-          items:
-            type: integer
     PaginatedGroupList:
       type: object
       required:
@@ -6964,11 +8853,6 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Group'
-        all:
-          type: array
-          example: '[1, 2, 3]'
-          items:
-            type: integer
     PaginatedLogEntryList:
       type: object
       required:
@@ -6992,11 +8876,6 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/LogEntry'
-        all:
-          type: array
-          example: '[1, 2, 3]'
-          items:
-            type: integer
     PaginatedMailAccountList:
       type: object
       required:
@@ -7020,11 +8899,6 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/MailAccount'
-        all:
-          type: array
-          example: '[1, 2, 3]'
-          items:
-            type: integer
     PaginatedMailRuleList:
       type: object
       required:
@@ -7048,11 +8922,6 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/MailRule'
-        all:
-          type: array
-          example: '[1, 2, 3]'
-          items:
-            type: integer
     PaginatedProcessedMailList:
       type: object
       required:
@@ -7076,11 +8945,6 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/ProcessedMail'
-        all:
-          type: array
-          example: '[1, 2, 3]'
-          items:
-            type: integer
     PaginatedSavedViewList:
       type: object
       required:
@@ -7104,11 +8968,29 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/SavedView'
-        all:
+    PaginatedShareLinkBundleList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
           type: array
-          example: '[1, 2, 3]'
           items:
-            type: integer
+            $ref: '#/components/schemas/ShareLinkBundle'
     PaginatedShareLinkList:
       type: object
       required:
@@ -7132,11 +9014,6 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/ShareLink'
-        all:
-          type: array
-          example: '[1, 2, 3]'
-          items:
-            type: integer
     PaginatedStoragePathList:
       type: object
       required:
@@ -7160,11 +9037,6 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/StoragePath'
-        all:
-          type: array
-          example: '[1, 2, 3]'
-          items:
-            type: integer
     PaginatedTagList:
       type: object
       required:
@@ -7188,11 +9060,29 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Tag'
-        all:
+    PaginatedTaskSerializerV10List:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
           type: array
-          example: '[1, 2, 3]'
           items:
-            type: integer
+            $ref: '#/components/schemas/TaskSerializerV10'
     PaginatedUserList:
       type: object
       required:
@@ -7216,11 +9106,6 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/User'
-        all:
-          type: array
-          example: '[1, 2, 3]'
-          items:
-            type: integer
     PaginatedWorkflowActionList:
       type: object
       required:
@@ -7244,11 +9129,6 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/WorkflowAction'
-        all:
-          type: array
-          example: '[1, 2, 3]'
-          items:
-            type: integer
     PaginatedWorkflowList:
       type: object
       required:
@@ -7272,11 +9152,6 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Workflow'
-        all:
-          type: array
-          example: '[1, 2, 3]'
-          items:
-            type: integer
     PaginatedWorkflowTriggerList:
       type: object
       required:
@@ -7300,11 +9175,6 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/WorkflowTrigger'
-        all:
-          type: array
-          example: '[1, 2, 3]'
-          items:
-            type: integer
     PaperlessAuthToken:
       type: object
       properties:
@@ -7339,6 +9209,21 @@ components:
           nullable: true
         barcode_tag_mapping:
           nullable: true
+        llm_embedding_api_key:
+          type: string
+          nullable: true
+          minLength: 1
+          maxLength: 1024
+        llm_api_key:
+          type: string
+          nullable: true
+          minLength: 1
+          maxLength: 1024
+        remote_ocr_api_key:
+          type: string
+          nullable: true
+          minLength: 1
+          maxLength: 1024
         output_type:
           nullable: true
           title: Sets the output PDF type
@@ -7348,8 +9233,9 @@ components:
           - $ref: '#/components/schemas/NullEnum'
         pages:
           type: integer
-          maximum: 2147483647
+          maximum: 9223372036854775807
           minimum: 1
+          format: int64
           nullable: true
           title: Do OCR from page 1 to this value
         language:
@@ -7364,17 +9250,18 @@ components:
           - $ref: '#/components/schemas/ModeEnum'
           - $ref: '#/components/schemas/BlankEnum'
           - $ref: '#/components/schemas/NullEnum'
-        skip_archive_file:
+        archive_file_generation:
           nullable: true
-          title: Controls the generation of an archive file
+          title: Controls archive file generation
           oneOf:
-          - $ref: '#/components/schemas/SkipArchiveFileEnum'
+          - $ref: '#/components/schemas/ArchiveFileGenerationEnum'
           - $ref: '#/components/schemas/BlankEnum'
           - $ref: '#/components/schemas/NullEnum'
         image_dpi:
           type: integer
-          maximum: 2147483647
+          maximum: 9223372036854775807
           minimum: 1
+          format: int64
           nullable: true
           title: Sets image DPI fallback value
         unpaper_clean:
@@ -7456,20 +9343,113 @@ components:
           title: Sets the barcode upscale factor
         barcode_dpi:
           type: integer
-          maximum: 2147483647
+          maximum: 9223372036854775807
           minimum: 1
+          format: int64
           nullable: true
           title: Sets the barcode DPI
         barcode_max_pages:
           type: integer
-          maximum: 2147483647
+          maximum: 9223372036854775807
           minimum: 1
+          format: int64
           nullable: true
           title: Sets the maximum pages for barcode
         barcode_enable_tag:
           type: boolean
           nullable: true
           title: Enables tag barcode
+        barcode_tag_split:
+          type: boolean
+          nullable: true
+          title: Enables splitting on tag barcodes
+        barcode_store_values:
+          type: boolean
+          nullable: true
+          title: Stores the values of detected barcodes
+        remote_ocr_engine:
+          nullable: true
+          title: Sets the remote OCR engine
+          oneOf:
+          - $ref: '#/components/schemas/RemoteOcrEngineEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+          - $ref: '#/components/schemas/NullEnum'
+        remote_ocr_endpoint:
+          type: string
+          nullable: true
+          title: Sets the remote OCR endpoint
+          maxLength: 256
+        remote_ocr_mode:
+          nullable: true
+          title: Sets which documents are sent to the remote OCR engine
+          oneOf:
+          - $ref: '#/components/schemas/RemoteOcrModeEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+          - $ref: '#/components/schemas/NullEnum'
+        ai_enabled:
+          type: boolean
+          nullable: true
+          title: Enables AI features
+        llm_embedding_backend:
+          nullable: true
+          title: Sets the LLM embedding backend
+          oneOf:
+          - $ref: '#/components/schemas/LlmEmbeddingBackendEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+          - $ref: '#/components/schemas/NullEnum'
+        llm_embedding_model:
+          type: string
+          nullable: true
+          title: Sets the LLM embedding model
+          maxLength: 128
+        llm_embedding_endpoint:
+          type: string
+          nullable: true
+          title: Sets the LLM embedding endpoint, optional
+          maxLength: 256
+        llm_embedding_chunk_size:
+          type: integer
+          maximum: 9223372036854775807
+          minimum: 1
+          format: int64
+          nullable: true
+          title: Sets the LLM embedding chunk size
+        llm_context_size:
+          type: integer
+          maximum: 9223372036854775807
+          minimum: 1
+          format: int64
+          nullable: true
+          title: Sets the LLM context size
+        llm_backend:
+          nullable: true
+          title: Sets the LLM backend
+          oneOf:
+          - $ref: '#/components/schemas/LlmBackendEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+          - $ref: '#/components/schemas/NullEnum'
+        llm_model:
+          type: string
+          nullable: true
+          title: Sets the LLM model
+          maxLength: 128
+        llm_endpoint:
+          type: string
+          nullable: true
+          title: Sets the LLM endpoint, optional
+          maxLength: 256
+        llm_output_language:
+          type: string
+          nullable: true
+          title: Sets the LLM output language
+          maxLength: 32
+        llm_request_timeout:
+          type: integer
+          maximum: 9223372036854775807
+          minimum: 1
+          format: int64
+          nullable: true
+          title: Sets the LLM timeout in seconds
     PatchedCorrespondentRequest:
       type: object
       properties:
@@ -7484,37 +9464,15 @@ components:
           allOf:
           - $ref: '#/components/schemas/MatchingAlgorithm'
           minimum: 0
-          maximum: 2147483647
+          maximum: 9223372036854775807
         is_insensitive:
           type: boolean
         owner:
           type: integer
           nullable: true
         set_permissions:
-          type: object
-          properties:
-            view:
-              type: object
-              properties:
-                users:
-                  type: array
-                  items:
-                    type: integer
-                groups:
-                  type: array
-                  items:
-                    type: integer
-            change:
-              type: object
-              properties:
-                users:
-                  type: array
-                  items:
-                    type: integer
-                groups:
-                  type: array
-                  items:
-                    type: integer
+          allOf:
+          - $ref: '#/components/schemas/SetPermissionsRequest'
           writeOnly: true
     PatchedCustomFieldRequest:
       type: object
@@ -7559,10 +9517,6 @@ components:
           type: string
           format: date
           deprecated: true
-        deleted_at:
-          type: string
-          format: date-time
-          nullable: true
         archive_serial_number:
           type: integer
           maximum: 4294967295
@@ -7574,30 +9528,8 @@ components:
           type: integer
           nullable: true
         set_permissions:
-          type: object
-          properties:
-            view:
-              type: object
-              properties:
-                users:
-                  type: array
-                  items:
-                    type: integer
-                groups:
-                  type: array
-                  items:
-                    type: integer
-            change:
-              type: object
-              properties:
-                users:
-                  type: array
-                  items:
-                    type: integer
-                groups:
-                  type: array
-                  items:
-                    type: integer
+          allOf:
+          - $ref: '#/components/schemas/SetPermissionsRequest'
           writeOnly: true
         custom_fields:
           type: array
@@ -7622,38 +9554,23 @@ components:
           allOf:
           - $ref: '#/components/schemas/MatchingAlgorithm'
           minimum: 0
-          maximum: 2147483647
+          maximum: 9223372036854775807
         is_insensitive:
           type: boolean
         owner:
           type: integer
           nullable: true
         set_permissions:
-          type: object
-          properties:
-            view:
-              type: object
-              properties:
-                users:
-                  type: array
-                  items:
-                    type: integer
-                groups:
-                  type: array
-                  items:
-                    type: integer
-            change:
-              type: object
-              properties:
-                users:
-                  type: array
-                  items:
-                    type: integer
-                groups:
-                  type: array
-                  items:
-                    type: integer
+          allOf:
+          - $ref: '#/components/schemas/SetPermissionsRequest'
           writeOnly: true
+    PatchedDocumentVersionLabelRequest:
+      type: object
+      properties:
+        version_label:
+          type: string
+          nullable: true
+          maxLength: 64
     PatchedGroupRequest:
       type: object
       properties:
@@ -7679,16 +9596,11 @@ components:
           maxLength: 256
         imap_port:
           type: integer
-          maximum: 2147483647
-          minimum: -2147483648
-          nullable: true
-          description: This is usually 143 for unencrypted and STARTTLS connections,
-            and 993 for SSL connections.
         imap_security:
           allOf:
           - $ref: '#/components/schemas/ImapSecurityEnum'
           minimum: 0
-          maximum: 2147483647
+          maximum: 9223372036854775807
         username:
           type: string
           minLength: 1
@@ -7709,36 +9621,14 @@ components:
           type: integer
           nullable: true
         set_permissions:
-          type: object
-          properties:
-            view:
-              type: object
-              properties:
-                users:
-                  type: array
-                  items:
-                    type: integer
-                groups:
-                  type: array
-                  items:
-                    type: integer
-            change:
-              type: object
-              properties:
-                users:
-                  type: array
-                  items:
-                    type: integer
-                groups:
-                  type: array
-                  items:
-                    type: integer
+          allOf:
+          - $ref: '#/components/schemas/SetPermissionsRequest'
           writeOnly: true
         account_type:
           allOf:
           - $ref: '#/components/schemas/AccountTypeEnum'
           minimum: 0
-          maximum: 2147483647
+          maximum: 9223372036854775807
         expiration:
           type: string
           format: date-time
@@ -7793,14 +9683,15 @@ components:
           maxLength: 256
         maximum_age:
           type: integer
-          maximum: 2147483647
+          maximum: 9223372036854775807
           minimum: 0
+          format: int64
           description: Specified in days.
         action:
           allOf:
           - $ref: '#/components/schemas/MailRuleActionEnum'
           minimum: 0
-          maximum: 2147483647
+          maximum: 9223372036854775807
         action_parameter:
           type: string
           nullable: true
@@ -7810,7 +9701,7 @@ components:
           allOf:
           - $ref: '#/components/schemas/AssignTitleFromEnum'
           minimum: 0
-          maximum: 2147483647
+          maximum: 9223372036854775807
         assign_tags:
           type: array
           items:
@@ -7820,7 +9711,7 @@ components:
           allOf:
           - $ref: '#/components/schemas/AssignCorrespondentFromEnum'
           minimum: 0
-          maximum: 2147483647
+          maximum: 9223372036854775807
         assign_correspondent:
           type: integer
           nullable: true
@@ -7841,52 +9732,38 @@ components:
             * `1` - Only process attachments.
             * `2` - Process all files, including 'inline' attachments.
           minimum: 0
-          maximum: 2147483647
+          maximum: 9223372036854775807
         consumption_scope:
           allOf:
           - $ref: '#/components/schemas/ConsumptionScopeEnum'
           minimum: 0
-          maximum: 2147483647
+          maximum: 9223372036854775807
         pdf_layout:
           allOf:
           - $ref: '#/components/schemas/PdfLayoutEnum'
           minimum: 0
-          maximum: 2147483647
+          maximum: 9223372036854775807
         owner:
           type: integer
           nullable: true
         set_permissions:
-          type: object
-          properties:
-            view:
-              type: object
-              properties:
-                users:
-                  type: array
-                  items:
-                    type: integer
-                groups:
-                  type: array
-                  items:
-                    type: integer
-            change:
-              type: object
-              properties:
-                users:
-                  type: array
-                  items:
-                    type: integer
-                groups:
-                  type: array
-                  items:
-                    type: integer
+          allOf:
+          - $ref: '#/components/schemas/SetPermissionsRequest'
           writeOnly: true
+        stop_processing:
+          type: boolean
+          title: Stop processing further rules
+          description: If True, no further rules will be processed after this one
+            if any document is queued.
     PatchedProfileRequest:
       type: object
       properties:
         email:
-          type: string
-          format: email
+          oneOf:
+          - type: string
+            format: email
+          - type: string
+            maxLength: 0
         password:
           type: string
           minLength: 1
@@ -7903,10 +9780,8 @@ components:
           type: string
           minLength: 1
           maxLength: 128
-        show_on_dashboard:
-          type: boolean
-        show_in_sidebar:
-          type: boolean
+        icon:
+          $ref: '#/components/schemas/IconEnum'
         sort_field:
           type: string
           nullable: true
@@ -7919,8 +9794,9 @@ components:
             $ref: '#/components/schemas/SavedViewFilterRuleRequest'
         page_size:
           type: integer
-          maximum: 2147483647
+          maximum: 9223372036854775807
           minimum: 1
+          format: int64
           nullable: true
           title: View page size
         display_mode:
@@ -7936,6 +9812,10 @@ components:
         owner:
           type: integer
           nullable: true
+        set_permissions:
+          allOf:
+          - $ref: '#/components/schemas/SetPermissionsRequest'
+          writeOnly: true
     PatchedStoragePathRequest:
       type: object
       properties:
@@ -7953,37 +9833,15 @@ components:
           allOf:
           - $ref: '#/components/schemas/MatchingAlgorithm'
           minimum: 0
-          maximum: 2147483647
+          maximum: 9223372036854775807
         is_insensitive:
           type: boolean
         owner:
           type: integer
           nullable: true
         set_permissions:
-          type: object
-          properties:
-            view:
-              type: object
-              properties:
-                users:
-                  type: array
-                  items:
-                    type: integer
-                groups:
-                  type: array
-                  items:
-                    type: integer
-            change:
-              type: object
-              properties:
-                users:
-                  type: array
-                  items:
-                    type: integer
-                groups:
-                  type: array
-                  items:
-                    type: integer
+          allOf:
+          - $ref: '#/components/schemas/SetPermissionsRequest'
           writeOnly: true
     PatchedTagRequest:
       type: object
@@ -8003,7 +9861,7 @@ components:
           allOf:
           - $ref: '#/components/schemas/MatchingAlgorithm'
           minimum: 0
-          maximum: 2147483647
+          maximum: 9223372036854775807
         is_insensitive:
           type: boolean
         is_inbox_tag:
@@ -8014,30 +9872,8 @@ components:
           type: integer
           nullable: true
         set_permissions:
-          type: object
-          properties:
-            view:
-              type: object
-              properties:
-                users:
-                  type: array
-                  items:
-                    type: integer
-                groups:
-                  type: array
-                  items:
-                    type: integer
-            change:
-              type: object
-              properties:
-                users:
-                  type: array
-                  items:
-                    type: integer
-                groups:
-                  type: array
-                  items:
-                    type: integer
+          allOf:
+          - $ref: '#/components/schemas/SetPermissionsRequest'
           writeOnly: true
         parent:
           type: integer
@@ -8053,10 +9889,13 @@ components:
           pattern: ^[\w.@+-]+$
           maxLength: 150
         email:
-          type: string
-          format: email
           title: Email address
-          maxLength: 254
+          oneOf:
+          - type: string
+            format: email
+            maxLength: 254
+          - type: string
+            maxLength: 0
         password:
           type: string
           minLength: 1
@@ -8105,7 +9944,7 @@ components:
           - $ref: '#/components/schemas/WorkflowActionTypeEnum'
           title: Workflow Action Type
           minimum: 0
-          maximum: 2147483647
+          maximum: 9223372036854775807
         assign_title:
           type: string
           nullable: true
@@ -8244,6 +10083,23 @@ components:
           allOf:
           - $ref: '#/components/schemas/WorkflowActionWebhookRequest'
           nullable: true
+        passwords:
+          nullable: true
+          description: Passwords to try when removing PDF protection. Separate with
+            commas or new lines.
+        ai_suggestion_fields:
+          nullable: true
+          description: Which of the AI-suggested fields to apply to the document.
+        ai_create_missing:
+          type: boolean
+          title: Create missing objects
+          description: Create suggested tags, correspondents, document types and storage
+            paths that do not already exist instead of skipping them.
+        ai_overwrite_existing:
+          type: boolean
+          title: Overwrite existing values
+          description: Apply suggestions even if the document already has a value
+            for that field. Tags are always added to, never replaced.
     PatchedWorkflowRequest:
       type: object
       properties:
@@ -8301,7 +10157,7 @@ components:
           allOf:
           - $ref: '#/components/schemas/WorkflowTriggerMatchingAlgorithmEnum'
           minimum: 0
-          maximum: 2147483647
+          maximum: 9223372036854775807
         match:
           type: string
           maxLength: 256
@@ -8329,18 +10185,36 @@ components:
           type: string
           nullable: true
           description: JSON-encoded custom field query expression.
+        filter_has_any_correspondents:
+          type: array
+          items:
+            type: integer
+            title: Has one of these correspondents
+          title: Has one of these correspondents
         filter_has_not_correspondents:
           type: array
           items:
             type: integer
             title: Does not have these correspondent(s)
           title: Does not have these correspondent(s)
+        filter_has_any_document_types:
+          type: array
+          items:
+            type: integer
+            title: Has one of these document types
+          title: Has one of these document types
         filter_has_not_document_types:
           type: array
           items:
             type: integer
             title: Does not have these document type(s)
           title: Does not have these document type(s)
+        filter_has_any_storage_paths:
+          type: array
+          items:
+            type: integer
+            title: Has one of these storage paths
+          title: Has one of these storage paths
         filter_has_not_storage_paths:
           type: array
           items:
@@ -8361,16 +10235,18 @@ components:
           title: Has this storage path
         schedule_offset_days:
           type: integer
-          maximum: 2147483647
-          minimum: -2147483648
+          maximum: 9223372036854775807
+          minimum: -9223372036854775808
+          format: int64
           description: The number of days to offset the schedule trigger by.
         schedule_is_recurring:
           type: boolean
           description: If the schedule should be recurring.
         schedule_recurring_interval_days:
           type: integer
-          maximum: 2147483647
+          maximum: 9223372036854775807
           minimum: 1
+          format: int64
           title: Schedule recurring delay in days
           description: The number of days between recurring schedule triggers.
         schedule_date_field:
@@ -8386,6 +10262,19 @@ components:
         schedule_date_custom_field:
           type: integer
           nullable: true
+    PdfEditOperationRequest:
+      type: object
+      properties:
+        page:
+          type: integer
+          minimum: 1
+        rotate:
+          type: integer
+        doc:
+          type: integer
+          minimum: 0
+      required:
+      - page
     PdfLayoutEnum:
       enum:
       - 0
@@ -8400,6 +10289,32 @@ components:
         * `2` - HTML, then text
         * `3` - HTML only
         * `4` - Text only
+    PermissionSet:
+      type: object
+      properties:
+        users:
+          type: array
+          items:
+            type: integer
+          nullable: true
+        groups:
+          type: array
+          items:
+            type: integer
+          nullable: true
+    PermissionSetRequest:
+      type: object
+      properties:
+        users:
+          type: array
+          items:
+            type: integer
+          nullable: true
+        groups:
+          type: array
+          items:
+            type: integer
+          nullable: true
     PostDocumentRequest:
       type: object
       properties:
@@ -8496,18 +10411,15 @@ components:
       - status
       - subject
       - uid
-    ProcessedMailRequest:
-      type: object
-      properties:
-        owner:
-          type: integer
-          nullable: true
     Profile:
       type: object
       properties:
         email:
-          type: string
-          format: email
+          oneOf:
+          - type: string
+            format: email
+          - type: string
+            maxLength: 0
         password:
           type: string
         first_name:
@@ -8535,6 +10447,145 @@ components:
       - has_usable_password
       - is_mfa_enabled
       - social_accounts
+    RebuildBundleError:
+      type: object
+      properties:
+        detail:
+          type: string
+      required:
+      - detail
+    RemoteOcrEngineEnum:
+      enum:
+      - azureai
+      type: string
+      description: '* `azureai` - Azure AI Document Intelligence'
+    RemoteOcrModeEnum:
+      enum:
+      - always
+      - workflow_only
+      type: string
+      description: |-
+        * `always` - All supported documents
+        * `workflow_only` - Only when a workflow enables it
+    RemovePasswordDocumentsRequest:
+      type: object
+      properties:
+        documents:
+          type: array
+          items:
+            type: integer
+          writeOnly: true
+        password:
+          type: string
+          minLength: 1
+        update_document:
+          type: boolean
+          default: false
+        delete_original:
+          type: boolean
+          default: false
+        include_metadata:
+          type: boolean
+          default: true
+        source_mode:
+          type: string
+          minLength: 1
+          default: latest_version
+        from_webui:
+          type: boolean
+          default: false
+      required:
+      - documents
+      - password
+    RemovePasswordDocumentsResult:
+      type: object
+      properties:
+        result:
+          type: string
+        task_id:
+          type: string
+      required:
+      - result
+      - task_id
+    ReprocessDocumentsRequest:
+      type: object
+      properties:
+        documents:
+          type: array
+          items:
+            type: integer
+          writeOnly: true
+        all:
+          type: boolean
+          writeOnly: true
+          default: false
+        filters:
+          type: object
+          additionalProperties: {}
+          writeOnly: true
+        excluded_documents:
+          type: array
+          items:
+            type: integer
+          writeOnly: true
+        remote_ocr:
+          type: boolean
+          default: false
+        from_webui:
+          type: boolean
+          default: false
+    ReprocessDocumentsResult:
+      type: object
+      properties:
+        result:
+          type: string
+        task_id:
+          type: string
+      required:
+      - result
+      - task_id
+    RotateDocumentsRequest:
+      type: object
+      properties:
+        documents:
+          type: array
+          items:
+            type: integer
+          writeOnly: true
+        all:
+          type: boolean
+          writeOnly: true
+          default: false
+        filters:
+          type: object
+          additionalProperties: {}
+          writeOnly: true
+        excluded_documents:
+          type: array
+          items:
+            type: integer
+          writeOnly: true
+        degrees:
+          type: integer
+        source_mode:
+          type: string
+          minLength: 1
+          default: latest_version
+        from_webui:
+          type: boolean
+          default: false
+      required:
+      - degrees
+    RotateDocumentsResult:
+      type: object
+      properties:
+        result:
+          type: string
+        task_id:
+          type: string
+      required:
+      - result
+      - task_id
     RuleTypeEnum:
       enum:
       - 0
@@ -8585,6 +10636,9 @@ components:
       - 45
       - 46
       - 47
+      - 48
+      - 49
+      - 50
       type: integer
       description: |-
         * `0` - title contains
@@ -8635,6 +10689,32 @@ components:
         * `45` - added to
         * `46` - added from
         * `47` - mime type is
+        * `48` - simple title search
+        * `49` - simple text search
+        * `50` - has duplicates
+    RunTask:
+      type: object
+      properties:
+        task_id:
+          type: string
+      required:
+      - task_id
+    RunTaskError:
+      type: object
+      properties:
+        error:
+          type: string
+      required:
+      - error
+    RunTaskRequest:
+      type: object
+      properties:
+        task_type:
+          allOf:
+          - $ref: '#/components/schemas/TaskTypeEnum'
+          writeOnly: true
+      required:
+      - task_type
     SanityCheck:
       type: object
       properties:
@@ -8658,10 +10738,8 @@ components:
         name:
           type: string
           maxLength: 128
-        show_on_dashboard:
-          type: boolean
-        show_in_sidebar:
-          type: boolean
+        icon:
+          $ref: '#/components/schemas/IconEnum'
         sort_field:
           type: string
           nullable: true
@@ -8674,8 +10752,9 @@ components:
             $ref: '#/components/schemas/SavedViewFilterRule'
         page_size:
           type: integer
-          maximum: 2147483647
+          maximum: 9223372036854775807
           minimum: 1
+          format: int64
           nullable: true
           title: View page size
         display_mode:
@@ -8691,6 +10770,32 @@ components:
         owner:
           type: integer
           nullable: true
+        permissions:
+          type: object
+          properties:
+            view:
+              type: object
+              properties:
+                users:
+                  type: array
+                  items:
+                    type: integer
+                groups:
+                  type: array
+                  items:
+                    type: integer
+            change:
+              type: object
+              properties:
+                users:
+                  type: array
+                  items:
+                    type: integer
+                groups:
+                  type: array
+                  items:
+                    type: integer
+          readOnly: true
         user_can_change:
           type: boolean
           readOnly: true
@@ -8698,8 +10803,7 @@ components:
       - filter_rules
       - id
       - name
-      - show_in_sidebar
-      - show_on_dashboard
+      - permissions
       - user_can_change
     SavedViewFilterRule:
       type: object
@@ -8708,7 +10812,7 @@ components:
           allOf:
           - $ref: '#/components/schemas/RuleTypeEnum'
           minimum: 0
-          maximum: 2147483647
+          maximum: 9223372036854775807
         value:
           type: string
           nullable: true
@@ -8722,7 +10826,7 @@ components:
           allOf:
           - $ref: '#/components/schemas/RuleTypeEnum'
           minimum: 0
-          maximum: 2147483647
+          maximum: 9223372036854775807
         value:
           type: string
           nullable: true
@@ -8736,10 +10840,8 @@ components:
           type: string
           minLength: 1
           maxLength: 128
-        show_on_dashboard:
-          type: boolean
-        show_in_sidebar:
-          type: boolean
+        icon:
+          $ref: '#/components/schemas/IconEnum'
         sort_field:
           type: string
           nullable: true
@@ -8752,8 +10854,9 @@ components:
             $ref: '#/components/schemas/SavedViewFilterRuleRequest'
         page_size:
           type: integer
-          maximum: 2147483647
+          maximum: 9223372036854775807
           minimum: 1
+          format: int64
           nullable: true
           title: View page size
         display_mode:
@@ -8769,11 +10872,13 @@ components:
         owner:
           type: integer
           nullable: true
+        set_permissions:
+          allOf:
+          - $ref: '#/components/schemas/SetPermissionsRequest'
+          writeOnly: true
       required:
       - filter_rules
       - name
-      - show_in_sidebar
-      - show_on_dashboard
     ScheduleDateFieldEnum:
       enum:
       - added
@@ -8882,6 +10987,20 @@ components:
       - selected_document_types
       - selected_storage_paths
       - selected_tags
+    SetPermissions:
+      type: object
+      properties:
+        view:
+          $ref: '#/components/schemas/PermissionSet'
+        change:
+          $ref: '#/components/schemas/PermissionSet'
+    SetPermissionsRequest:
+      type: object
+      properties:
+        view:
+          $ref: '#/components/schemas/PermissionSetRequest'
+        change:
+          $ref: '#/components/schemas/PermissionSetRequest'
     ShareLink:
       type: object
       properties:
@@ -8902,12 +11021,103 @@ components:
           pattern: ^[-a-zA-Z0-9_]+$
         document:
           type: integer
+        document_title:
+          type: string
+          readOnly: true
         file_version:
           $ref: '#/components/schemas/FileVersionEnum'
       required:
       - created
+      - document_title
       - id
       - slug
+    ShareLinkBundle:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        created:
+          type: string
+          format: date-time
+          readOnly: true
+        expiration:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+        slug:
+          type: string
+          readOnly: true
+          pattern: ^[-a-zA-Z0-9_]+$
+        file_version:
+          $ref: '#/components/schemas/FileVersionEnum'
+        status:
+          allOf:
+          - $ref: '#/components/schemas/ShareLinkBundleStatusEnum'
+          readOnly: true
+        size_bytes:
+          type: integer
+          readOnly: true
+          nullable: true
+          title: Size (bytes)
+        last_error:
+          readOnly: true
+          nullable: true
+        built_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+        documents:
+          type: array
+          items:
+            type: integer
+          readOnly: true
+        document_count:
+          type: integer
+          readOnly: true
+      required:
+      - built_at
+      - created
+      - document_count
+      - documents
+      - expiration
+      - id
+      - last_error
+      - size_bytes
+      - slug
+      - status
+    ShareLinkBundleRequest:
+      type: object
+      properties:
+        expiration_days:
+          type: integer
+          minimum: 1
+          writeOnly: true
+          nullable: true
+        file_version:
+          $ref: '#/components/schemas/FileVersionEnum'
+        document_ids:
+          type: array
+          items:
+            type: integer
+            minimum: 1
+          writeOnly: true
+      required:
+      - document_ids
+    ShareLinkBundleStatusEnum:
+      enum:
+      - pending
+      - processing
+      - ready
+      - failed
+      type: string
+      description: |-
+        * `pending` - Pending
+        * `processing` - Processing
+        * `ready` - Ready
+        * `failed` - Failed
     ShareLinkRequest:
       type: object
       properties:
@@ -8919,16 +11129,6 @@ components:
           type: integer
         file_version:
           $ref: '#/components/schemas/FileVersionEnum'
-    SkipArchiveFileEnum:
-      enum:
-      - never
-      - with_text
-      - always
-      type: string
-      description: |-
-        * `never` - never
-        * `with_text` - with_text
-        * `always` - always
     SocialAccount:
       type: object
       properties:
@@ -8966,24 +11166,6 @@ components:
         * `2` - Api Upload
         * `3` - Mail Fetch
         * `4` - Web UI
-    StatusEnum:
-      enum:
-      - FAILURE
-      - PENDING
-      - RECEIVED
-      - RETRY
-      - REVOKED
-      - STARTED
-      - SUCCESS
-      type: string
-      description: |-
-        * `FAILURE` - FAILURE
-        * `PENDING` - PENDING
-        * `RECEIVED` - RECEIVED
-        * `RETRY` - RETRY
-        * `REVOKED` - REVOKED
-        * `STARTED` - STARTED
-        * `SUCCESS` - SUCCESS
     Storage:
       type: object
       properties:
@@ -9015,7 +11197,7 @@ components:
           allOf:
           - $ref: '#/components/schemas/MatchingAlgorithm'
           minimum: 0
-          maximum: 2147483647
+          maximum: 9223372036854775807
         is_insensitive:
           type: boolean
         document_count:
@@ -9061,40 +11243,31 @@ components:
           allOf:
           - $ref: '#/components/schemas/MatchingAlgorithm'
           minimum: 0
-          maximum: 2147483647
+          maximum: 9223372036854775807
         is_insensitive:
           type: boolean
         owner:
           type: integer
           nullable: true
         set_permissions:
-          type: object
-          properties:
-            view:
-              type: object
-              properties:
-                users:
-                  type: array
-                  items:
-                    type: integer
-                groups:
-                  type: array
-                  items:
-                    type: integer
-            change:
-              type: object
-              properties:
-                users:
-                  type: array
-                  items:
-                    type: integer
-                groups:
-                  type: array
-                  items:
-                    type: integer
+          allOf:
+          - $ref: '#/components/schemas/SetPermissionsRequest'
           writeOnly: true
       required:
       - name
+      - path
+    StoragePathTestRequest:
+      type: object
+      properties:
+        path:
+          type: string
+          writeOnly: true
+          minLength: 1
+        document:
+          type: integer
+          writeOnly: true
+      required:
+      - document
       - path
     Suggestions:
       type: object
@@ -9181,7 +11354,7 @@ components:
           allOf:
           - $ref: '#/components/schemas/MatchingAlgorithm'
           minimum: 0
-          maximum: 2147483647
+          maximum: 9223372036854775807
         is_insensitive:
           type: boolean
         is_inbox_tag:
@@ -9241,7 +11414,7 @@ components:
           allOf:
           - $ref: '#/components/schemas/MatchingAlgorithm'
           minimum: 0
-          maximum: 2147483647
+          maximum: 9223372036854775807
         is_insensitive:
           type: boolean
         is_inbox_tag:
@@ -9252,48 +11425,245 @@ components:
           type: integer
           nullable: true
         set_permissions:
-          type: object
-          properties:
-            view:
-              type: object
-              properties:
-                users:
-                  type: array
-                  items:
-                    type: integer
-                groups:
-                  type: array
-                  items:
-                    type: integer
-            change:
-              type: object
-              properties:
-                users:
-                  type: array
-                  items:
-                    type: integer
-                groups:
-                  type: array
-                  items:
-                    type: integer
+          allOf:
+          - $ref: '#/components/schemas/SetPermissionsRequest'
           writeOnly: true
         parent:
           type: integer
           nullable: true
       required:
       - name
-    TaskNameEnum:
+    TaskSerializerV10:
+      type: object
+      description: Task serializer for API v10+ using new field names.
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        task_id:
+          type: string
+          readOnly: true
+          description: Celery task ID
+        task_type:
+          allOf:
+          - $ref: '#/components/schemas/TaskTypeEnum'
+          readOnly: true
+          description: |-
+            The kind of work being performed
+
+            * `consume_file` - Consume File
+            * `train_classifier` - Train Classifier
+            * `sanity_check` - Sanity Check
+            * `index_optimize` - Index Optimize
+            * `mail_fetch` - Mail Fetch
+            * `llm_index` - LLM Index
+            * `empty_trash` - Empty Trash
+            * `check_workflows` - Check Workflows
+            * `bulk_update` - Bulk Update
+            * `reprocess_document` - Reprocess Document
+            * `build_share_link` - Build Share Link
+            * `bulk_delete` - Bulk Delete
+            * `apply_ai_suggestions` - Apply AI Suggestions
+        task_type_display:
+          type: string
+          readOnly: true
+        trigger_source:
+          allOf:
+          - $ref: '#/components/schemas/TriggerSourceEnum'
+          readOnly: true
+          description: |-
+            What initiated this task
+
+            * `scheduled` - Scheduled
+            * `web_ui` - Web UI
+            * `api_upload` - API Upload
+            * `folder_consume` - Folder Consume
+            * `email_consume` - Email Consume
+            * `system` - System
+            * `manual` - Manual
+        trigger_source_display:
+          type: string
+          readOnly: true
+        status:
+          allOf:
+          - $ref: '#/components/schemas/TaskSerializerV10StatusEnum'
+          readOnly: true
+        status_display:
+          type: string
+          readOnly: true
+        date_created:
+          type: string
+          format: date-time
+          readOnly: true
+          title: Created
+        date_started:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+          title: Started
+        date_done:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+          title: Completed
+        duration_seconds:
+          type: number
+          format: double
+          readOnly: true
+          nullable: true
+          title: Duration (seconds)
+          description: Elapsed time from start to completion
+        wait_time_seconds:
+          type: number
+          format: double
+          readOnly: true
+          nullable: true
+          title: Wait Time (seconds)
+          description: Time from task creation to worker pickup
+        input_data:
+          readOnly: true
+          description: Structured input parameters for the task
+        result_data:
+          readOnly: true
+          nullable: true
+          description: Structured result data from task execution
+        related_document_ids:
+          type: array
+          items:
+            type: integer
+          readOnly: true
+        acknowledged:
+          type: boolean
+          readOnly: true
+        owner:
+          type: integer
+          readOnly: true
+          nullable: true
+      required:
+      - acknowledged
+      - date_created
+      - date_done
+      - date_started
+      - duration_seconds
+      - id
+      - input_data
+      - owner
+      - related_document_ids
+      - result_data
+      - status
+      - status_display
+      - task_id
+      - task_type
+      - task_type_display
+      - trigger_source
+      - trigger_source_display
+      - wait_time_seconds
+    TaskSerializerV10StatusEnum:
+      enum:
+      - pending
+      - started
+      - success
+      - failure
+      - revoked
+      type: string
+      description: |-
+        * `pending` - Pending
+        * `started` - Started
+        * `success` - Success
+        * `failure` - Failure
+        * `revoked` - Revoked
+    TaskStatusCounts:
+      type: object
+      properties:
+        all:
+          type: integer
+        needs_attention:
+          type: integer
+        in_progress:
+          type: integer
+        completed:
+          type: integer
+      required:
+      - all
+      - completed
+      - in_progress
+      - needs_attention
+    TaskSummary:
+      type: object
+      properties:
+        task_type:
+          type: string
+        total_count:
+          type: integer
+        pending_count:
+          type: integer
+        success_count:
+          type: integer
+        failure_count:
+          type: integer
+        avg_duration_seconds:
+          type: number
+          format: double
+          nullable: true
+        avg_wait_time_seconds:
+          type: number
+          format: double
+          nullable: true
+        last_run:
+          type: string
+          format: date-time
+          nullable: true
+        last_success:
+          type: string
+          format: date-time
+          nullable: true
+        last_failure:
+          type: string
+          format: date-time
+          nullable: true
+      required:
+      - avg_duration_seconds
+      - avg_wait_time_seconds
+      - failure_count
+      - last_failure
+      - last_run
+      - last_success
+      - pending_count
+      - success_count
+      - task_type
+      - total_count
+    TaskTypeEnum:
       enum:
       - consume_file
       - train_classifier
-      - check_sanity
+      - sanity_check
       - index_optimize
+      - mail_fetch
+      - llm_index
+      - empty_trash
+      - check_workflows
+      - bulk_update
+      - reprocess_document
+      - build_share_link
+      - bulk_delete
+      - apply_ai_suggestions
       type: string
       description: |-
         * `consume_file` - Consume File
         * `train_classifier` - Train Classifier
-        * `check_sanity` - Check Sanity
+        * `sanity_check` - Sanity Check
         * `index_optimize` - Index Optimize
+        * `mail_fetch` - Mail Fetch
+        * `llm_index` - LLM Index
+        * `empty_trash` - Empty Trash
+        * `check_workflows` - Check Workflows
+        * `bulk_update` - Bulk Update
+        * `reprocess_document` - Reprocess Document
+        * `build_share_link` - Build Share Link
+        * `bulk_delete` - Bulk Delete
+        * `apply_ai_suggestions` - Apply AI Suggestions
     Tasks:
       type: object
       properties:
@@ -9305,181 +11675,33 @@ components:
           type: string
         celery_status:
           type: string
+        summary:
+          $ref: '#/components/schemas/TasksSummaryOverview'
       required:
       - celery_status
       - redis_error
       - redis_status
       - redis_url
-    TasksView:
+      - summary
+    TasksSummaryOverview:
       type: object
       properties:
-        id:
+        days:
           type: integer
-          readOnly: true
-        task_id:
-          type: string
-          description: Celery ID for the Task that was run
-          maxLength: 255
-        task_name:
-          nullable: true
-          description: |-
-            Name of the task that was run
-
-            * `consume_file` - Consume File
-            * `train_classifier` - Train Classifier
-            * `check_sanity` - Check Sanity
-            * `index_optimize` - Index Optimize
-          oneOf:
-          - $ref: '#/components/schemas/TaskNameEnum'
-          - $ref: '#/components/schemas/NullEnum'
-        task_file_name:
-          type: string
-          nullable: true
-          title: Task Filename
-          description: Name of the file which the Task was run for
-          maxLength: 255
-        date_created:
-          type: string
-          format: date-time
-          nullable: true
-          title: Created DateTime
-          description: Datetime field when the task result was created in UTC
-        date_done:
-          type: string
-          format: date-time
-          nullable: true
-          title: Completed DateTime
-          description: Datetime field when the task was completed in UTC
-        type:
-          allOf:
-          - $ref: '#/components/schemas/TasksViewTypeEnum'
-          title: Task Type
-          description: |-
-            The type of task that was run
-
-            * `auto_task` - Auto Task
-            * `scheduled_task` - Scheduled Task
-            * `manual_task` - Manual Task
-        status:
-          allOf:
-          - $ref: '#/components/schemas/StatusEnum'
-          title: Task State
-          description: |-
-            Current state of the task being run
-
-            * `FAILURE` - FAILURE
-            * `PENDING` - PENDING
-            * `RECEIVED` - RECEIVED
-            * `RETRY` - RETRY
-            * `REVOKED` - REVOKED
-            * `STARTED` - STARTED
-            * `SUCCESS` - SUCCESS
-        result:
-          type: string
-          nullable: true
-          title: Result Data
-          description: The data returned by the task
-        acknowledged:
-          type: boolean
-          description: If the task is acknowledged via the frontend or API
-        related_document:
-          type: string
-          nullable: true
-          readOnly: true
-        owner:
+        total_count:
           type: integer
-          nullable: true
+        pending_count:
+          type: integer
+        success_count:
+          type: integer
+        failure_count:
+          type: integer
       required:
-      - id
-      - related_document
-      - task_id
-    TasksViewRequest:
-      type: object
-      properties:
-        task_id:
-          type: string
-          minLength: 1
-          description: Celery ID for the Task that was run
-          maxLength: 255
-        task_name:
-          nullable: true
-          description: |-
-            Name of the task that was run
-
-            * `consume_file` - Consume File
-            * `train_classifier` - Train Classifier
-            * `check_sanity` - Check Sanity
-            * `index_optimize` - Index Optimize
-          oneOf:
-          - $ref: '#/components/schemas/TaskNameEnum'
-          - $ref: '#/components/schemas/NullEnum'
-        task_file_name:
-          type: string
-          nullable: true
-          minLength: 1
-          title: Task Filename
-          description: Name of the file which the Task was run for
-          maxLength: 255
-        date_created:
-          type: string
-          format: date-time
-          nullable: true
-          title: Created DateTime
-          description: Datetime field when the task result was created in UTC
-        date_done:
-          type: string
-          format: date-time
-          nullable: true
-          title: Completed DateTime
-          description: Datetime field when the task was completed in UTC
-        type:
-          allOf:
-          - $ref: '#/components/schemas/TasksViewTypeEnum'
-          title: Task Type
-          description: |-
-            The type of task that was run
-
-            * `auto_task` - Auto Task
-            * `scheduled_task` - Scheduled Task
-            * `manual_task` - Manual Task
-        status:
-          allOf:
-          - $ref: '#/components/schemas/StatusEnum'
-          title: Task State
-          description: |-
-            Current state of the task being run
-
-            * `FAILURE` - FAILURE
-            * `PENDING` - PENDING
-            * `RECEIVED` - RECEIVED
-            * `RETRY` - RETRY
-            * `REVOKED` - REVOKED
-            * `STARTED` - STARTED
-            * `SUCCESS` - SUCCESS
-        result:
-          type: string
-          nullable: true
-          minLength: 1
-          title: Result Data
-          description: The data returned by the task
-        acknowledged:
-          type: boolean
-          description: If the task is acknowledged via the frontend or API
-        owner:
-          type: integer
-          nullable: true
-      required:
-      - task_id
-    TasksViewTypeEnum:
-      enum:
-      - auto_task
-      - scheduled_task
-      - manual_task
-      type: string
-      description: |-
-        * `auto_task` - Auto Task
-        * `scheduled_task` - Scheduled Task
-        * `manual_task` - Manual Task
+      - days
+      - failure_count
+      - pending_count
+      - success_count
+      - total_count
     TrashActionEnum:
       enum:
       - restore
@@ -9502,6 +11724,24 @@ components:
           writeOnly: true
       required:
       - action
+    TriggerSourceEnum:
+      enum:
+      - scheduled
+      - web_ui
+      - api_upload
+      - folder_consume
+      - email_consume
+      - system
+      - manual
+      type: string
+      description: |-
+        * `scheduled` - Scheduled
+        * `web_ui` - Web UI
+        * `api_upload` - API Upload
+        * `folder_consume` - Folder Consume
+        * `email_consume` - Email Consume
+        * `system` - System
+        * `manual` - Manual
     UiSettingsView:
       type: object
       properties:
@@ -9531,6 +11771,26 @@ components:
         * `clean` - clean
         * `clean-final` - clean-final
         * `none` - none
+    UpdateDocumentVersionLabelResult:
+      type: object
+      properties:
+        id:
+          type: integer
+        added:
+          type: string
+          format: date-time
+        version_label:
+          type: string
+          nullable: true
+        checksum:
+          type: string
+          nullable: true
+        is_root:
+          type: boolean
+      required:
+      - added
+      - id
+      - is_root
     User:
       type: object
       properties:
@@ -9544,10 +11804,13 @@ components:
           pattern: ^[\w.@+-]+$
           maxLength: 150
         email:
-          type: string
-          format: email
           title: Email address
-          maxLength: 254
+          oneOf:
+          - type: string
+            format: email
+            maxLength: 254
+          - type: string
+            maxLength: 0
         password:
           type: string
         first_name:
@@ -9607,10 +11870,13 @@ components:
           pattern: ^[\w.@+-]+$
           maxLength: 150
         email:
-          type: string
-          format: email
           title: Email address
-          maxLength: 254
+          oneOf:
+          - type: string
+            format: email
+            maxLength: 254
+          - type: string
+            maxLength: 0
         password:
           type: string
           minLength: 1
@@ -9687,7 +11953,7 @@ components:
           - $ref: '#/components/schemas/WorkflowActionTypeEnum'
           title: Workflow Action Type
           minimum: 0
-          maximum: 2147483647
+          maximum: 9223372036854775807
         assign_title:
           type: string
           nullable: true
@@ -9826,6 +12092,23 @@ components:
           allOf:
           - $ref: '#/components/schemas/WorkflowActionWebhook'
           nullable: true
+        passwords:
+          nullable: true
+          description: Passwords to try when removing PDF protection. Separate with
+            commas or new lines.
+        ai_suggestion_fields:
+          nullable: true
+          description: Which of the AI-suggested fields to apply to the document.
+        ai_create_missing:
+          type: boolean
+          title: Create missing objects
+          description: Create suggested tags, correspondents, document types and storage
+            paths that do not already exist instead of skipping them.
+        ai_overwrite_existing:
+          type: boolean
+          title: Overwrite existing values
+          description: Apply suggestions even if the document already has a value
+            for that field. Tags are always added to, never replaced.
     WorkflowActionEmail:
       type: object
       properties:
@@ -9896,7 +12179,7 @@ components:
           - $ref: '#/components/schemas/WorkflowActionTypeEnum'
           title: Workflow Action Type
           minimum: 0
-          maximum: 2147483647
+          maximum: 9223372036854775807
         assign_title:
           type: string
           nullable: true
@@ -10035,18 +12318,43 @@ components:
           allOf:
           - $ref: '#/components/schemas/WorkflowActionWebhookRequest'
           nullable: true
+        passwords:
+          nullable: true
+          description: Passwords to try when removing PDF protection. Separate with
+            commas or new lines.
+        ai_suggestion_fields:
+          nullable: true
+          description: Which of the AI-suggested fields to apply to the document.
+        ai_create_missing:
+          type: boolean
+          title: Create missing objects
+          description: Create suggested tags, correspondents, document types and storage
+            paths that do not already exist instead of skipping them.
+        ai_overwrite_existing:
+          type: boolean
+          title: Overwrite existing values
+          description: Apply suggestions even if the document already has a value
+            for that field. Tags are always added to, never replaced.
     WorkflowActionTypeEnum:
       enum:
       - 1
       - 2
       - 3
       - 4
+      - 5
+      - 6
+      - 7
+      - 8
       type: integer
       description: |-
         * `1` - Assignment
         * `2` - Removal
         * `3` - Email
         * `4` - Webhook
+        * `5` - Password removal
+        * `6` - Move to trash
+        * `7` - Remote OCR
+        * `8` - Apply AI suggestions
     WorkflowActionWebhook:
       type: object
       properties:
@@ -10179,7 +12487,7 @@ components:
           allOf:
           - $ref: '#/components/schemas/WorkflowTriggerMatchingAlgorithmEnum'
           minimum: 0
-          maximum: 2147483647
+          maximum: 9223372036854775807
         match:
           type: string
           maxLength: 256
@@ -10207,18 +12515,36 @@ components:
           type: string
           nullable: true
           description: JSON-encoded custom field query expression.
+        filter_has_any_correspondents:
+          type: array
+          items:
+            type: integer
+            title: Has one of these correspondents
+          title: Has one of these correspondents
         filter_has_not_correspondents:
           type: array
           items:
             type: integer
             title: Does not have these correspondent(s)
           title: Does not have these correspondent(s)
+        filter_has_any_document_types:
+          type: array
+          items:
+            type: integer
+            title: Has one of these document types
+          title: Has one of these document types
         filter_has_not_document_types:
           type: array
           items:
             type: integer
             title: Does not have these document type(s)
           title: Does not have these document type(s)
+        filter_has_any_storage_paths:
+          type: array
+          items:
+            type: integer
+            title: Has one of these storage paths
+          title: Has one of these storage paths
         filter_has_not_storage_paths:
           type: array
           items:
@@ -10239,16 +12565,18 @@ components:
           title: Has this storage path
         schedule_offset_days:
           type: integer
-          maximum: 2147483647
-          minimum: -2147483648
+          maximum: 9223372036854775807
+          minimum: -9223372036854775808
+          format: int64
           description: The number of days to offset the schedule trigger by.
         schedule_is_recurring:
           type: boolean
           description: If the schedule should be recurring.
         schedule_recurring_interval_days:
           type: integer
-          maximum: 2147483647
+          maximum: 9223372036854775807
           minimum: 1
+          format: int64
           title: Schedule recurring delay in days
           description: The number of days between recurring schedule triggers.
         schedule_date_field:
@@ -10320,7 +12648,7 @@ components:
           allOf:
           - $ref: '#/components/schemas/WorkflowTriggerMatchingAlgorithmEnum'
           minimum: 0
-          maximum: 2147483647
+          maximum: 9223372036854775807
         match:
           type: string
           maxLength: 256
@@ -10348,18 +12676,36 @@ components:
           type: string
           nullable: true
           description: JSON-encoded custom field query expression.
+        filter_has_any_correspondents:
+          type: array
+          items:
+            type: integer
+            title: Has one of these correspondents
+          title: Has one of these correspondents
         filter_has_not_correspondents:
           type: array
           items:
             type: integer
             title: Does not have these correspondent(s)
           title: Does not have these correspondent(s)
+        filter_has_any_document_types:
+          type: array
+          items:
+            type: integer
+            title: Has one of these document types
+          title: Has one of these document types
         filter_has_not_document_types:
           type: array
           items:
             type: integer
             title: Does not have these document type(s)
           title: Does not have these document type(s)
+        filter_has_any_storage_paths:
+          type: array
+          items:
+            type: integer
+            title: Has one of these storage paths
+          title: Has one of these storage paths
         filter_has_not_storage_paths:
           type: array
           items:
@@ -10380,16 +12726,18 @@ components:
           title: Has this storage path
         schedule_offset_days:
           type: integer
-          maximum: 2147483647
-          minimum: -2147483648
+          maximum: 9223372036854775807
+          minimum: -9223372036854775808
+          format: int64
           description: The number of days to offset the schedule trigger by.
         schedule_is_recurring:
           type: boolean
           description: If the schedule should be recurring.
         schedule_recurring_interval_days:
           type: integer
-          maximum: 2147483647
+          maximum: 9223372036854775807
           minimum: 1
+          format: int64
           title: Schedule recurring delay in days
           description: The number of days between recurring schedule triggers.
         schedule_date_field:
@@ -10413,12 +12761,14 @@ components:
       - 2
       - 3
       - 4
+      - 5
       type: integer
       description: |-
         * `1` - Consumption Started
         * `2` - Document Added
         * `3` - Document Updated
         * `4` - Scheduled
+        * `5` - Manual
   securitySchemes:
     PaperelessBasicAuthentication:
       type: http

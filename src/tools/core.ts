@@ -509,9 +509,8 @@ export function registerCoreTools(server: McpServer, client: PaperlessClient) {
     async ({ id, note_id }) => {
       try {
         return ok(
-          await client.fetch(`/api/documents/${id}/notes/`, {
+          await client.fetch(`/api/documents/${id}/notes/${buildQS({ id: note_id })}`, {
             method: "DELETE",
-            body: JSON.stringify({ id: note_id }),
           }),
         );
       } catch (e) {

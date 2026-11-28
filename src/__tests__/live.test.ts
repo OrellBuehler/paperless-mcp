@@ -85,6 +85,16 @@ describe.skipIf(!url || !token)("live Paperless-ngx instance", () => {
     const group = await call("create_group", { name: `group-${run}` });
     expect((await call("get_group", { id: group.id })).name).toBe(`group-${run}`);
 
+    const account = await call("create_mail_account", {
+      name: `mail-${run}`,
+      imap_server: "imap.example.invalid",
+      username: "smoke",
+      password: "smoke",
+    });
+    expect((await call("get_mail_account", { id: account.id })).name).toBe(`mail-${run}`);
+    const rule = await call("create_mail_rule", { name: `rule-${run}`, account: account.id });
+    expect((await call("get_mail_rule", { id: rule.id })).account).toBe(account.id);
+
     const view = await call("create_saved_view", {
       name: `view-${run}`,
       filter_rules: [{ rule_type: 0, value: "invoice" }],
@@ -151,6 +161,7 @@ describe.skipIf(!url || !token)("live Paperless-ngx instance", () => {
     const notes = await call("get_document_notes", { id });
     expect(notes).toHaveLength(1);
     await call("delete_document_note", { id, note_id: notes[0].id });
+    expect(await call("get_document_notes", { id })).toHaveLength(0);
 
     const followUps: [string, Record<string, unknown>][] = [
       ["get_document_metadata", { id }],

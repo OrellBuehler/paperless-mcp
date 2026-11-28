@@ -28,6 +28,9 @@ jobs:
   drift:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
     services:
       redis:
         image: redis:8
