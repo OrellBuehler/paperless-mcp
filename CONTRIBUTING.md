@@ -12,10 +12,11 @@ Thanks for helping out. Bug fixes, new tools for Paperless-ngx endpoints and doc
 
 ```bash
 npm install
-prek install   # optional, needs https://github.com/j178/prek: runs the CI gates on every commit
+npm run build
+npm test
 ```
 
-Node 18 or newer is required; CI tests on 20, 22 and 24.
+Use Node 20, 22 or 24, the versions CI tests. The README's [Development](README.md#development) section covers running a local build in an MCP client, the optional [prek](https://github.com/j178/prek) pre-commit hooks (`prek install`), and the API spec and drift tooling.
 
 ## Checks
 
@@ -28,16 +29,17 @@ npm run typecheck
 npm test
 ```
 
-Workflows on a first pull request from a fork wait for a maintainer to approve them, so run the checks locally first.
+CI also builds the Docker image, and pull requests that touch tool endpoints run the API drift check against the latest Paperless-ngx image. Workflows on a first pull request from a fork wait for a maintainer to approve them, so run the checks locally first.
 
 ## Adding or changing tools
 
 - Follow the handler shape of the surrounding tools (`try { return ok(...) } catch (e) { return err(e) }`) and keep `/api/...` paths as literals in the `client.*` call.
 - Check `paperless-openapi.yaml` for endpoint and field names instead of guessing.
-- Every new tool needs an entry in `src/tools/annotations.ts`. Tools that read or write a caller-supplied local path also go in `localFileTools`.
+- Every new tool needs an entry in `src/tools/annotations.ts`, judged from what the handler actually does; `toolsets.test.ts` fails without one. Tools that read or write a caller-supplied local path also go in `localFileTools`, which keeps them out of HTTP mode.
+- Fetch caller-supplied URLs through `src/download.ts`, never global `fetch`.
 - Say so in the tool description if it needs Paperless-ngx 3.0+.
 - Add tests in `src/__tests__/` that assert the request path, method and body. If the tool works on an empty instance, add it to `src/__tests__/live.test.ts`.
-- Update the tool catalog in `README.md` and `site/index.html` when adding, renaming or removing tools or user-facing features.
+- Update the tool lists in `README.md` and the catalog and counts in `site/index.html` when adding, renaming or removing tools, prompts, resources or user-facing features.
 - Relative imports end in `.js`. Don't add comments or docstrings unless the file already has them.
 
 ## Pull requests
