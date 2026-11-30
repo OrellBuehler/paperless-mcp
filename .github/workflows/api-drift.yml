@@ -40,7 +40,7 @@ jobs:
       IMAGE_TAG: ${{ inputs.image_tag || 'latest' }}
       PAPERLESS_LIVE_URL: http://localhost:8000
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v6
         with:
           node-version: 22
