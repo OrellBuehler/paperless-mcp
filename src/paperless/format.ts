@@ -23,6 +23,21 @@ export function image(data: ArrayBuffer, mimeType: string) {
   };
 }
 
+export function file(data: ArrayBuffer, mimeType: string, uri: string) {
+  return {
+    content: [
+      {
+        type: "text" as const,
+        text: JSON.stringify({ content_type: mimeType, size: data.byteLength }),
+      },
+      {
+        type: "resource" as const,
+        resource: { uri, mimeType, blob: Buffer.from(data).toString("base64") },
+      },
+    ],
+  };
+}
+
 export function err(e: unknown) {
   return { content: [{ type: "text" as const, text: String(e) }], isError: true as const };
 }

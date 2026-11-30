@@ -176,6 +176,7 @@ describe.skipIf(!url || !token)("live Paperless-ngx instance", () => {
       ["get_selection_data", { documents: [id] }],
       ["test_storage_path", { path: "{{ title }}", document: id }],
       ["download_document", { id }],
+      ["download_document", { id, as_file: true }],
       ["find_document_pages", { id, query: "invoice" }],
       ["search_documents", { query: "invoice" }],
       ["search_autocomplete", { term: "inv" }],

@@ -1,15 +1,22 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { readFile } from "node:fs/promises";
-import { buildQS, ok, err, image, summarizeDocs } from "../paperless/format.js";
+import { buildQS, ok, err, image, file, summarizeDocs } from "../paperless/format.js";
 import type { PaperlessClient } from "../paperless/client.js";
 
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+const MAX_FILE_BYTES = 10 * 1024 * 1024;
 const IMAGE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"];
 
 function imageTooLarge(size: number) {
   return new Error(
     `image is ${size} bytes, over the ${MAX_IMAGE_BYTES} byte limit; use get_document_thumbnail for a smaller preview`,
+  );
+}
+
+function fileTooLarge(size: number) {
+  return new Error(
+    `file is ${size} bytes, over the ${MAX_FILE_BYTES} byte limit for as_file; use get_document for the OCR text or find_document_pages to locate text`,
   );
 }
 
@@ -306,12 +313,18 @@ export function registerCoreTools(server: McpServer, client: PaperlessClient) {
 
   server.tool(
     "download_document",
-    "Download a document's content. Text files are returned as text and PNG/JPEG/GIF/WebP images (up to 5 MB) as image content; image documents are usually archived as PDF, so pass original: true to get the image; other binary files such as PDFs return only their size. For PDFs use get_document_thumbnail to see the first page, find_document_pages to locate text, or get_document for the OCR text.",
+    "Download a document's content. Text files are returned as text and PNG/JPEG/GIF/WebP images (up to 5 MB) as image content; image documents are usually archived as PDF, so pass original: true to get the image; other binary files such as PDFs return only their size, or with as_file: true the file itself (up to 10 MB) as an embedded resource. For PDFs use get_document_thumbnail to see the first page, find_document_pages to locate text, or get_document for the OCR text.",
     {
       id: z.number().describe("Document ID"),
       original: z.boolean().optional().describe("Download original instead of archived version"),
+      as_file: z
+        .boolean()
+        .optional()
+        .describe(
+          "Return binary files such as PDFs as an embedded resource (base64 blob) instead of the size summary. Needs a client that can handle embedded binary resources",
+        ),
     },
-    async ({ id, original }) => {
+    async ({ id, original, as_file }) => {
       try {
         const res = await client.download(`/api/documents/${id}/download/${buildQS({ original })}`);
         if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
@@ -329,6 +342,20 @@ export function registerCoreTools(server: McpServer, client: PaperlessClient) {
           const buf = await res.arrayBuffer();
           if (buf.byteLength > MAX_IMAGE_BYTES) throw imageTooLarge(buf.byteLength);
           return image(buf, mime);
+        }
+        if (as_file) {
+          const declared = Number(res.headers.get("content-length") || 0);
+          if (declared > MAX_FILE_BYTES) {
+            await res.body?.cancel();
+            throw fileTooLarge(declared);
+          }
+          const buf = await res.arrayBuffer();
+          if (buf.byteLength > MAX_FILE_BYTES) throw fileTooLarge(buf.byteLength);
+          return file(
+            buf,
+            mime || "application/octet-stream",
+            `paperless://documents/${id}/download${buildQS({ original })}`,
+          );
         }
         const buf = await res.arrayBuffer();
         return ok({

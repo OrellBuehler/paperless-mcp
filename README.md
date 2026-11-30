@@ -99,6 +99,8 @@ Semantic search is off by default. To enable it, add `"EMBEDDINGS_ENABLED": "tru
 >
 > For vision-capable models, `get_document_thumbnail` returns a document's first-page preview as an image, and `download_document` returns PNG, JPEG, GIF and WebP documents as image content (pass `original: true`, since images are usually archived as PDF). Images over 5 MB return an error pointing to `get_document_thumbnail`; other image types such as TIFF, BMP and HEIC get the binary summary.
 >
+> PDFs and other binary files get the binary summary (content type and size) by default. With `as_file: true`, `download_document` returns the file itself as an embedded resource (base64 blob, up to 10 MB), for clients that can handle embedded binary resources, for example by saving them to disk. Larger files return an error pointing to `get_document` and `find_document_pages`.
+>
 > `list_documents` supports inclusive and exclusive date ranges (`created`/`added` `__date__gt|gte|lt|lte`), multi-value filters (`correspondent__id__in`, `document_type__id__in`, `tags__id__in|all`), and `custom_field_query` (JSON expressions like `["Amount", "gt", 100]`) for filtering by custom field values. `yearly_document_check` compares a year against the previous one per correspondent + document type — useful for spotting missing recurring documents (e.g. when preparing a tax report).
 >
 > Saved views, users/groups, and workflows support read + create + update only — no delete tools (use the Paperless web UI to delete). User management covers accounts and group membership; it does not set per-document permissions. Notes support add and delete only (no edit), so there is no note-editing tool.
