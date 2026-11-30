@@ -137,3 +137,95 @@ describe("download_document images", () => {
     });
   });
 });
+
+describe("download_document as_file", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("returns a PDF as an embedded resource", async () => {
+    const dl = vi
+      .spyOn(client, "download")
+      .mockResolvedValue(new Response(bytes, { headers: { "content-type": "application/pdf" } }));
+    const result = await tools.get("download_document")!({ id: 3, as_file: true });
+    expect(dl).toHaveBeenCalledWith("/api/documents/3/download/");
+    expect(result.isError).toBeUndefined();
+    expect(result.content).toEqual([
+      {
+        type: "text",
+        text: JSON.stringify({ content_type: "application/pdf", size: bytes.length }),
+      },
+      {
+        type: "resource",
+        resource: {
+          uri: "paperless://documents/3/download",
+          mimeType: "application/pdf",
+          blob: bytes.toString("base64"),
+        },
+      },
+    ]);
+  });
+
+  it("downloads the original when asked and strips content type parameters", async () => {
+    const dl = vi
+      .spyOn(client, "download")
+      .mockResolvedValue(
+        new Response(bytes, { headers: { "content-type": "image/tiff; charset=binary" } }),
+      );
+    const result = await tools.get("download_document")!({ id: 3, original: true, as_file: true });
+    expect(dl).toHaveBeenCalledWith("/api/documents/3/download/?original=true");
+    expect(result.content[1]).toMatchObject({
+      type: "resource",
+      resource: { uri: "paperless://documents/3/download?original=true", mimeType: "image/tiff" },
+    });
+  });
+
+  it("falls back to application/octet-stream when no content type is sent", async () => {
+    const res = new Response(bytes);
+    res.headers.delete("content-type");
+    vi.spyOn(client, "download").mockResolvedValue(res);
+    const result = await tools.get("download_document")!({ id: 3, as_file: true });
+    expect(result.content[1]).toMatchObject({
+      resource: { mimeType: "application/octet-stream" },
+    });
+  });
+
+  it("still returns text files as text and supported images as image content", async () => {
+    vi.spyOn(client, "download").mockResolvedValue(
+      new Response("hello", { headers: { "content-type": "text/plain" } }),
+    );
+    const text = await tools.get("download_document")!({ id: 3, as_file: true });
+    expect(JSON.parse(text.content[0].text!)).toMatchObject({ content: "hello" });
+
+    vi.spyOn(client, "download").mockResolvedValue(
+      new Response(bytes, { headers: { "content-type": "image/png" } }),
+    );
+    const img = await tools.get("download_document")!({ id: 3, as_file: true });
+    expect(img.content).toEqual([
+      { type: "image", data: bytes.toString("base64"), mimeType: "image/png" },
+    ]);
+  });
+
+  it("rejects files over the size cap", async () => {
+    const big = Buffer.alloc(10 * 1024 * 1024 + 1);
+    vi.spyOn(client, "download").mockResolvedValue(
+      new Response(big, { headers: { "content-type": "application/pdf" } }),
+    );
+    const result = await tools.get("download_document")!({ id: 3, as_file: true });
+    expect(result.isError).toBe(true);
+    expect(result.content[0].text).toContain("10485761 bytes");
+    expect(result.content[0].text).toContain("get_document");
+  });
+
+  it("rejects by content-length before reading the body", async () => {
+    const res = new Response(bytes, {
+      headers: { "content-type": "application/pdf", "content-length": String(11 * 1024 * 1024) },
+    });
+    const read = vi.spyOn(res, "arrayBuffer");
+    vi.spyOn(client, "download").mockResolvedValue(res);
+    const result = await tools.get("download_document")!({ id: 3, as_file: true });
+    expect(result.isError).toBe(true);
+    expect(result.content[0].text).toContain("11534336 bytes");
+    expect(read).not.toHaveBeenCalled();
+  });
+});
