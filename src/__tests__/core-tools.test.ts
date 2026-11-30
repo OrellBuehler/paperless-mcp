@@ -620,6 +620,14 @@ describe("Paperless-ngx 3.1 to 3.5 additions", () => {
     expect(requestBody(0)).toEqual({ note: "plain" });
   });
 
+  it("delete_document_note passes the note id as a query parameter", async () => {
+    mockFetch.mockResolvedValueOnce(mockJson([]));
+    await tools.get("delete_document_note")!({ id: 4, note_id: 9 });
+    expect(mockFetch.mock.calls[0][0]).toBe("http://localhost:8000/api/documents/4/notes/?id=9");
+    expect(mockFetch.mock.calls[0][1].method).toBe("DELETE");
+    expect(mockFetch.mock.calls[0][1].body).toBeUndefined();
+  });
+
   it("add_document_note sends the note format when given", async () => {
     mockFetch.mockResolvedValueOnce(mockJson([]));
     await tools.get("add_document_note")!({ id: 4, note: "**bold**", format: "markdown" });

@@ -1,0 +1,189 @@
+name: API drift
+
+"on":
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: Paperless-ngx image tag to check (e.g. latest, dev, 3.5.1)
+        default: latest
+  pull_request:
+    paths:
+      - .github/workflows/api-drift.yml
+      - scripts/api-drift.mjs
+      - scripts/update-openapi.sh
+      - src/__tests__/live.test.ts
+      - paperless-openapi.yaml
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: api-drift-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  drift:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    services:
+      redis:
+        image: redis:8
+        ports:
+          - 6379:6379
+    env:
+      IMAGE_TAG: ${{ inputs.image_tag || 'latest' }}
+      PAPERLESS_LIVE_URL: http://localhost:8000
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+
+      - name: Start Paperless-ngx
+        run: |
+          image="ghcr.io/paperless-ngx/paperless-ngx:$IMAGE_TAG"
+          docker pull -q "$image"
+          docker run -d --name paperless --network host \
+            -e PAPERLESS_REDIS=redis://localhost:6379 \
+            -e PAPERLESS_SECRET_KEY=api-drift-check \
+            -e PAPERLESS_ADMIN_USER=admin \
+            -e PAPERLESS_ADMIN_PASSWORD=api-drift-check \
+            "$image"
+          token=""
+          for _ in $(seq 1 90); do
+            token=$(curl -fsS -X POST -H "Content-Type: application/json" \
+              -d '{"username":"admin","password":"api-drift-check"}' \
+              "$PAPERLESS_LIVE_URL/api/token/" 2>/dev/null | jq -r '.token // empty') || true
+            [ -n "$token" ] && break
+            sleep 5
+          done
+          if [ -z "$token" ]; then
+            echo "Paperless-ngx did not come up" >&2
+            docker logs --tail 200 paperless >&2
+            exit 1
+          fi
+          echo "::add-mask::$token"
+          echo "PAPERLESS_LIVE_TOKEN=$token" >> "$GITHUB_ENV"
+          version=$(docker inspect -f '{{ index .Config.Labels "org.opencontainers.image.version" }}' "$image")
+          echo "PAPERLESS_VERSION=${version:-unknown}" >> "$GITHUB_ENV"
+
+      - name: Fetch live schema
+        run: |
+          mkdir -p out
+          PAPERLESS_URL="$PAPERLESS_LIVE_URL" PAPERLESS_TOKEN="$PAPERLESS_LIVE_TOKEN" \
+            bash scripts/update-openapi.sh out/paperless-openapi.yaml
+
+      - name: Compare schema with tools and committed spec
+        id: schema
+        continue-on-error: true
+        run: |
+          node scripts/api-drift.mjs \
+            --latest out/paperless-openapi.yaml \
+            --label "$IMAGE_TAG ($PAPERLESS_VERSION)" \
+            --report out/drift.md
+
+      - name: Live smoke test (pinned API version)
+        id: live
+        continue-on-error: true
+        run: npm run test:live 2>&1 | tee out/live.log
+
+      - name: Live smoke test (server default API version)
+        id: live_default
+        continue-on-error: true
+        env:
+          PAPERLESS_API_VERSION: none
+        run: npm run test:live 2>&1 | tee out/live-default.log
+
+      - name: Write report
+        id: report
+        if: ${{ !cancelled() }}
+        env:
+          SCHEMA: ${{ steps.schema.outcome }}
+          DRIFT: ${{ steps.schema.outputs.drift }}
+          LIVE: ${{ steps.live.outcome }}
+          LIVE_DEFAULT: ${{ steps.live_default.outcome }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          {
+            if [ -f out/drift.md ]; then cat out/drift.md; else echo "# Paperless-ngx API drift report"; echo; echo "The schema comparison did not run."; fi
+            echo
+            echo "## Live smoke test"
+            echo
+            echo "- pinned API version: $LIVE"
+            echo "- server default API version: $LIVE_DEFAULT"
+            for log in out/live.log out/live-default.log; do
+              outcome=$LIVE
+              [ "$log" = out/live-default.log ] && outcome=$LIVE_DEFAULT
+              if [ "$outcome" = failure ] && [ -f "$log" ]; then
+                echo
+                echo "<details><summary>$(basename "$log")</summary>"
+                echo
+                echo '```'
+                sed 's/\x1b\[[0-9;]*m//g' "$log" | tail -n 120
+                echo '```'
+                echo
+                echo "</details>"
+              fi
+            done
+            echo
+            echo "[Workflow run]($RUN_URL)"
+          } > out/report.md
+          head -c 60000 out/report.md > out/issue.md
+          cat out/issue.md >> "$GITHUB_STEP_SUMMARY"
+          failed=false
+          if [ "$SCHEMA" != success ] || [ "$LIVE" != success ] || [ "$LIVE_DEFAULT" != success ]; then failed=true; fi
+          open=$failed
+          [ "$DRIFT" = true ] && open=true
+          echo "failed=$failed" >> "$GITHUB_OUTPUT"
+          echo "open=$open" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: paperless-openapi
+          path: |
+            out/paperless-openapi.yaml
+            out/report.md
+          if-no-files-found: ignore
+
+      - name: Paperless-ngx logs
+        if: ${{ !cancelled() && steps.report.outputs.failed == 'true' }}
+        run: docker logs --tail 300 paperless
+
+      - name: Open, update or close the drift issue
+        if: ${{ !cancelled() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          OPEN: ${{ steps.report.outputs.open }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          number=$(gh issue list --label api-drift --state open --json number --jq '.[0].number // empty' || true)
+          if [ "$OPEN" != true ]; then
+            if [ -n "$number" ]; then
+              gh issue close "$number" --comment "No drift against Paperless-ngx $PAPERLESS_VERSION in $RUN_URL."
+            fi
+            exit 0
+          fi
+          if [ -z "$number" ]; then
+            gh label create api-drift --color d93f0b --description "Paperless-ngx API changed" --force
+            gh issue create --title "Paperless-ngx API drift" --label api-drift --body-file out/issue.md
+            exit 0
+          fi
+          gh issue view "$number" --json body --jq .body | grep -v '^\[Workflow run\]' > out/previous.md || true
+          if ! grep -v '^\[Workflow run\]' out/issue.md | diff -q -B - out/previous.md >/dev/null; then
+            gh issue edit "$number" --body-file out/issue.md
+            gh issue comment "$number" --body "The report changed (Paperless-ngx $PAPERLESS_VERSION): $RUN_URL"
+          fi
+
+      - name: Fail on breaking drift
+        if: ${{ !cancelled() && steps.report.outputs.failed == 'true' }}
+        run: exit 1

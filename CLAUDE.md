@@ -17,6 +17,8 @@ npm run typecheck     # tsc --noEmit
 npm run format        # prettier --write .
 npm run format:check  # prettier --check . (what CI runs)
 npm run spec:update   # refetch paperless-openapi.yaml from a live instance (needs PAPERLESS_URL + PAPERLESS_TOKEN)
+npm run spec:drift    # check tool endpoints against paperless-openapi.yaml (--latest <schema> diffs against another schema)
+npm run test:live     # smoke test against a throwaway instance (needs PAPERLESS_LIVE_URL + PAPERLESS_LIVE_TOKEN)
 ```
 
 Run a single test file or pattern:
@@ -27,6 +29,8 @@ npx vitest run -t "update_correspondent PATCHes"
 ```
 
 CI (`.github/workflows/ci.yml`) runs `format:check`, `lint`, `typecheck`, and `test` in that order — all must pass. The same four gates run locally on every commit via [prek](https://github.com/j178/prek) pre-commit hooks (`.pre-commit-config.yaml`); run `prek install` once per clone to enable them. Bypass with `git commit --no-verify` if needed.
+
+`.github/workflows/api-drift.yml` (weekly, manual, and on PRs touching its inputs) boots the latest Paperless-ngx image and runs `scripts/api-drift.mjs` against its schema plus `src/__tests__/live.test.ts` against the instance; drift opens an `api-drift` issue. The script finds endpoints by walking `src/` for string/template literals starting with `/api/` and reading `method` from the call's options, so keep paths as literals in the `client.*` call (a path built elsewhere is only checked for existence, not method). When a new tool can be exercised on an empty instance, add it to the live test.
 
 ## Architecture
 
@@ -61,7 +65,7 @@ In http mode, **admin-gated tools check `client.token === config.adminToken`** (
 - **Don't add comments, docstrings, or type annotations** unless they already exist in the file you're editing (per global preference).
 - **Scope is intentionally read + create + update.** Saved views, users/groups, workflows, custom fields, mail accounts/rules, and share links have no delete tools by design — don't add them. Update tools for organization objects accept `owner` and `set_permissions` (`{ view, change }` → `{ users, groups }`) for sharing. Document lifecycle is the exception: `delete_document`, `delete_document_version`, and `empty_trash` exist because deleting documents is already in scope.
 - **Keep the GitHub Pages site in sync.** `site/index.html` (deployed by `.github/workflows/pages.yml`) lists every tool, prompt and resource and the headline features. When adding, renaming or removing tools or user-facing features, update its catalog counts/entries and feature cards in the same change.
-- `paperless-openapi.yaml` is the reference schema for what endpoints/fields exist — consult it (or regenerate via `spec:update`) when adding tools rather than guessing field names. **It is generated from whatever instance you point `spec:update` at**, so it only documents that server's version; for 3.0+ endpoints it will be missing entries, and upstream `src/documents/views.py` / `serialisers.py` is the source of truth. Note that a few of its request schemas are drf-spectacular artifacts rather than reality (e.g. `/api/storage_paths/test/` actually takes `{ path, document }`, and `/api/tasks/run/` takes `{ task_type }`).
+- `paperless-openapi.yaml` is the reference schema for what endpoints/fields exist — consult it when adding tools rather than guessing field names. It is the baseline of the API drift check and was last taken from Paperless-ngx 3.5.1; refresh it from the `paperless-openapi` artifact of a drift run (or `spec:update` against an instance on the latest release, since the file only documents the version it was fetched from). `scripts/api-drift.test.mjs` fails if a tool calls an endpoint the file lacks. It is generated at the server's default API version (10), while the client pins 9, so v10-only shapes (paginated tasks, saved views without `show_on_dashboard`) are expected there. Upstream `src/documents/views.py` / `serialisers.py` is the source of truth, and request schemas can be drf-spectacular artifacts rather than reality.
 
 ## Tests
 

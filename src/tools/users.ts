@@ -147,7 +147,7 @@ export function registerUserTools(server: McpServer, client: PaperlessClient) {
         return ok(
           await client.fetch("/api/groups/", {
             method: "POST",
-            body: JSON.stringify(body),
+            body: JSON.stringify({ ...body, permissions: body.permissions ?? [] }),
           }),
         );
       } catch (e) {

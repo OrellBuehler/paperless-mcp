@@ -29,8 +29,21 @@ export function registerSystemTools(server: McpServer, client: PaperlessClient) 
         .string()
         .nullable()
         .optional()
-        .describe("OCR mode: skip, redo, force, skip_noarchive"),
-      skip_archive_file: z.string().nullable().optional(),
+        .describe(
+          "OCR mode. Paperless-ngx 3.x: auto, redo, force, off. 2.x: skip, redo, force, skip_noarchive",
+        ),
+      skip_archive_file: z
+        .string()
+        .nullable()
+        .optional()
+        .describe(
+          "Paperless-ngx 2.x only (never, with_text, always); 3.x uses archive_file_generation",
+        ),
+      archive_file_generation: z
+        .string()
+        .nullable()
+        .optional()
+        .describe("When to create the archive file: auto, always, never. Paperless-ngx 3.x"),
       image_dpi: z.number().nullable().optional(),
       unpaper_clean: z.string().nullable().optional(),
       deskew: z.boolean().nullable().optional(),
