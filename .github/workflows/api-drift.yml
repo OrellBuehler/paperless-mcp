@@ -41,7 +41,7 @@ jobs:
       PAPERLESS_LIVE_URL: http://localhost:8000
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
