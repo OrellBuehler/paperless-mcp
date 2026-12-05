@@ -455,7 +455,7 @@ export const cases = [
     {
       "POST /api/documents/post_document/": { json: "1d4c1f0c-0000-0000-0000-000000000000" },
     },
-    { label: "all fields" },
+    { label: "all fields", transports: ["stdio"] },
   ),
   tool(
     "upload_document",
@@ -466,13 +466,13 @@ export const cases = [
         headers: { location: "/api/tasks/abc/" },
       },
     },
-    { label: "non-json reply uses location" },
+    { label: "non-json reply uses location", transports: ["stdio"] },
   ),
   tool(
     "upload_document",
     { file_path: tempFile("plain2.txt", "x") },
     { "POST /api/documents/post_document/": { text: "plain" } },
-    { label: "non-json reply without location" },
+    { label: "non-json reply without location", transports: ["stdio"] },
   ),
   tool(
     "upload_document",
@@ -484,16 +484,22 @@ export const cases = [
         text: "nope",
       },
     },
-    { label: "upstream 400" },
+    { label: "upstream 400", transports: ["stdio"] },
   ),
   tool(
     "upload_document",
     { file_path: "/nonexistent/dir/file.pdf" },
     {},
-    { label: "missing file" },
+    { label: "missing file", transports: ["stdio"] },
   ),
-  tool("upload_document", { file_path: "/tmp" }, {}, { label: "directory" }),
-  tool("upload_document", { file_path: "" }, {}, { label: "empty path" }),
+  tool("upload_document", { file_path: "/tmp" }, {}, { label: "directory", transports: ["stdio"] }),
+  tool("upload_document", { file_path: "" }, {}, { label: "empty path", transports: ["stdio"] }),
+  {
+    name: "upload_document: not registered over http",
+    method: "tools/call",
+    params: { name: "upload_document", arguments: { file_path: "/tmp/x.pdf" } },
+    transports: ["http"],
+  },
   tool(
     "get_document_metadata",
     { id: 2 },
