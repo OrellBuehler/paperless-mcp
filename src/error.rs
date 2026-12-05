@@ -21,6 +21,13 @@ impl Error {
         }
     }
 
+    pub fn null_read(key: &str) -> Self {
+        Self::named(
+            "TypeError",
+            format!("Cannot read properties of null (reading '{key}')"),
+        )
+    }
+
     pub fn is_plain(&self) -> bool {
         self.name == "Error"
     }

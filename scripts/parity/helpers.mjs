@@ -1,4 +1,4 @@
-import { J, NOT_FOUND, doc, page, tool } from "./cases.mjs";
+import { J, MALFORMED_LISTS, NOT_FOUND, doc, page, tool } from "./cases.mjs";
 
 const PDF = Buffer.from("%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n");
 const long = "αβγ😀".repeat(30);
@@ -174,6 +174,38 @@ export const cases = [
         { status: 500, text: "x" },
     },
     { label: "upstream error" },
+  ),
+  ...MALFORMED_LISTS.map(([label, reply]) =>
+    tool(
+      "monthly_summary",
+      { year: 2025, month: 3 },
+      {
+        "GET /api/documents/?added__date__gte=2025-03-01&added__date__lt=2025-04-01&ordering=-added&page=1&page_size=100":
+          reply,
+      },
+      { label: `malformed list: ${label}` },
+    ),
+  ),
+  ...MALFORMED_LISTS.flatMap(([label, reply]) =>
+    [
+      [
+        "2025 documents",
+        "GET /api/documents/?created__date__gte=2025-01-01&created__date__lt=2026-01-01&page=1&page_size=100",
+      ],
+      [
+        "2024 documents",
+        "GET /api/documents/?created__date__gte=2024-01-01&created__date__lt=2025-01-01&page=1&page_size=100",
+      ],
+      ["correspondents", "GET /api/correspondents/?page=1&page_size=100"],
+      ["document types", "GET /api/document_types/?page=1&page_size=100"],
+    ].map(([what, route]) =>
+      tool(
+        "yearly_document_check",
+        { year: 2025 },
+        { ...yearly(), [route]: reply },
+        { unordered: true, label: `malformed list: ${label} (${what})` },
+      ),
+    ),
   ),
   tool("yearly_document_check", { year: 2025 }, yearly(), { unordered: true }),
   tool(

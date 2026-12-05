@@ -506,20 +506,12 @@ impl PaperlessClient {
                 .await?;
             match data.get("results") {
                 Some(Value::Array(items)) => all.extend(items.iter().cloned()),
-                _ => {
-                    return Err(Error::named(
-                        "TypeError",
-                        "Spread syntax requires ...iterable[Symbol.iterator] to be a function",
-                    ))
+                Some(Value::String(text)) => {
+                    all.extend(text.chars().map(|c| Value::String(c.to_string())))
                 }
+                _ => return Err(results_error(&data)),
             }
-            let next = data.get("next");
-            let has_next = match next {
-                None | Some(Value::Null) | Some(Value::Bool(false)) => false,
-                Some(Value::String(s)) => !s.is_empty(),
-                Some(Value::Number(n)) => n.as_f64().map(|f| f != 0.0).unwrap_or(true),
-                Some(_) => true,
-            };
+            let has_next = crate::js::truthy(data.get("next"));
             if !has_next {
                 break;
             }
@@ -707,5 +699,25 @@ impl ClientPool {
 
     pub fn cached(&self) -> usize {
         self.cache.lock().unwrap().len()
+    }
+}
+
+fn results_error(data: &Value) -> Error {
+    if data.is_null() {
+        return Error::null_read("results");
+    }
+    match data.get("results") {
+        None => Error::named(
+            "TypeError",
+            "data.results is not iterable (cannot read property undefined)",
+        ),
+        Some(Value::Null) => Error::named(
+            "TypeError",
+            "data.results is not iterable (cannot read property null)",
+        ),
+        Some(_) => Error::named(
+            "TypeError",
+            "Spread syntax requires ...iterable[Symbol.iterator] to be a function",
+        ),
     }
 }

@@ -146,6 +146,7 @@ async function runCase(module, c, transport) {
         seen.push({ thrown: String(e) });
       }
     }
+    if (c.unordered) await new Promise((resolve) => setTimeout(resolve, 150));
     const strict = steps.some((st) => st.method === "tools/list");
     const shaped = c.steps ? seen : seen[0];
     out[impl] = {

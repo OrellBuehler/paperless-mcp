@@ -1,6 +1,6 @@
 use crate::download::{download_url, DownloadOptions};
 use crate::prelude::*;
-use futures_util::future::try_join_all;
+use futures_util::FutureExt;
 use std::collections::HashMap;
 
 type Group = (String, Map<String, Value>, Vec<Value>, usize);
@@ -90,11 +90,15 @@ pub fn register(r: &mut Registry) {
             ("max_content_length", number().optional().describe(r#"Truncate each document's content to this many characters"#)),
         ]),
         |ctx, a| async move { let ids = a.array("ids").cloned().unwrap_or_default();
-            let docs = try_join_all(ids.iter().map(|id| {
-                let client = ctx.client.clone();
-                let path = format!("/api/documents/{}/", js::to_js_string(id));
-                async move { client.get(&path).await }
-            }))
+            let docs = js::promise_all(
+                ids.iter()
+                    .map(|id| {
+                        let client = ctx.client.clone();
+                        let path = format!("/api/documents/{}/", js::to_js_string(id));
+                        async move { client.get(&path).await }.boxed()
+                    })
+                    .collect(),
+            )
             .await?;
             let max = a.f64("max_content_length").filter(|m| *m != 0.0);
             let result: Vec<Value> = docs
@@ -240,12 +244,20 @@ pub fn register(r: &mut Registry) {
                     .build();
                 async move { client.fetch_all_pages(&format!("/api/documents/{qs}")).await }
             };
-            let (current, previous, corrs, types) = tokio::try_join!(
-                fetch_year(year),
-                fetch_year(year - 1.0),
-                ctx.client.fetch_all_pages("/api/correspondents/"),
-                ctx.client.fetch_all_pages("/api/document_types/"),
-            )?;
+            let mut settled = js::promise_all(vec![
+                fetch_year(year).boxed(),
+                fetch_year(year - 1.0).boxed(),
+                ctx.client.fetch_all_pages("/api/correspondents/").boxed(),
+                ctx.client.fetch_all_pages("/api/document_types/").boxed(),
+            ])
+            .await?
+            .into_iter();
+            let (current, previous, corrs, types) = (
+                settled.next().unwrap_or_default(),
+                settled.next().unwrap_or_default(),
+                settled.next().unwrap_or_default(),
+                settled.next().unwrap_or_default(),
+            );
             let names = |items: &[Value]| -> HashMap<String, Value> {
                 items
                     .iter()

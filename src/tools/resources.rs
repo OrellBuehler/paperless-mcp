@@ -58,9 +58,21 @@ pub fn register(r: &mut Registry) {
             false,
             move |ctx, _call| async move {
                 let items = ctx.client.fetch_all_pages(path).await?;
-                Ok(Value::Array(
-                    items.iter().map(|i| pick(i, fields)).collect(),
-                ))
+                let mut picked = Vec::new();
+                for item in &items {
+                    if !matches!(item, Value::Object(_) | Value::Array(_)) {
+                        return Err(Error::named(
+                            "TypeError",
+                            format!(
+                                "Cannot use 'in' operator to search for '{}' in {}",
+                                fields[0],
+                                js::to_js_string(item)
+                            ),
+                        ));
+                    }
+                    picked.push(pick(item, fields));
+                }
+                Ok(Value::Array(picked))
             },
         );
     }

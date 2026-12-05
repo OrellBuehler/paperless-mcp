@@ -1,4 +1,4 @@
-import { J, doc, page, tool } from "./cases.mjs";
+import { J, MALFORMED_LISTS, doc, page, tool } from "./cases.mjs";
 
 const env = {
   EMBEDDINGS_ENABLED: "true",
@@ -118,6 +118,14 @@ export const cases = [
     {},
     { "GET /api/documents/?page=1&page_size=100": { status: 500, text: "x" } },
     { env, label: "listing error", fresh: true, transports: ["stdio"] },
+  ),
+  ...MALFORMED_LISTS.map(([label, reply]) =>
+    tool(
+      "sync_embeddings",
+      {},
+      { ...ollama, "GET /api/documents/?page=1&page_size=100": reply },
+      { env, label: `malformed list: ${label}`, fresh: true, transports: ["stdio"] },
+    ),
   ),
   tool(
     "semantic_search",

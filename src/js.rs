@@ -1,4 +1,7 @@
+use crate::error::{Error, Result as CallResult};
+use futures_util::future::{join_all, BoxFuture};
 use serde_json::{Map, Value};
+use std::time::Instant;
 
 pub fn number_to_string(n: f64) -> String {
     if n.is_nan() {
@@ -226,6 +229,30 @@ pub fn encode_uri_component(s: &str) -> String {
     out
 }
 
+pub async fn promise_all<T>(futures: Vec<BoxFuture<'_, CallResult<T>>>) -> CallResult<Vec<T>> {
+    let settled = join_all(futures.into_iter().map(|f| async move {
+        let result = f.await;
+        (Instant::now(), result)
+    }))
+    .await;
+    let mut first: Option<(Instant, Error)> = None;
+    let mut values = Vec::new();
+    for (at, result) in settled {
+        match result {
+            Ok(v) => values.push(v),
+            Err(e) => {
+                if first.as_ref().is_none_or(|(t, _)| at < *t) {
+                    first = Some((at, e));
+                }
+            }
+        }
+    }
+    match first {
+        Some((_, e)) => Err(e),
+        None => Ok(values),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -281,5 +308,38 @@ mod tests {
         assert_eq!(encode_uri_component("a b/c:d"), "a%20b%2Fc%3Ad");
         assert_eq!(encode_uri_component("it's(ok)*~!"), "it's(ok)*~!");
         assert_eq!(encode_uri_component("ä"), "%C3%A4");
+    }
+
+    #[tokio::test]
+    async fn promise_all_runs_everything_and_reports_the_earliest_failure() {
+        use futures_util::FutureExt;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::Arc;
+        use std::time::Duration;
+        let ran = Arc::new(AtomicUsize::new(0));
+        let step = |ms: u64, fail: Option<&'static str>, ran: Arc<AtomicUsize>| {
+            async move {
+                tokio::time::sleep(Duration::from_millis(ms)).await;
+                ran.fetch_add(1, Ordering::SeqCst);
+                match fail {
+                    Some(m) => Err(Error::new(m)),
+                    None => Ok(ms),
+                }
+            }
+            .boxed()
+        };
+        let err = promise_all(vec![
+            step(60, Some("late"), ran.clone()),
+            step(10, Some("early"), ran.clone()),
+            step(30, None, ran.clone()),
+        ])
+        .await
+        .unwrap_err();
+        assert_eq!(err.message, "early");
+        assert_eq!(ran.load(Ordering::SeqCst), 3);
+        let ok = promise_all(vec![step(20, None, ran.clone()), step(5, None, ran)])
+            .await
+            .unwrap();
+        assert_eq!(ok, vec![20, 5]);
     }
 }

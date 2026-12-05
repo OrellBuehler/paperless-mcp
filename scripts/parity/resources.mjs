@@ -1,4 +1,4 @@
-import { J, NOT_FOUND, doc, page, resource } from "./cases.mjs";
+import { J, MALFORMED_LISTS, NOT_FOUND, doc, page, resource } from "./cases.mjs";
 
 const lists = [
   [
@@ -60,6 +60,13 @@ export const cases = [
       `paperless://${name}`,
       { [`GET ${path}?page=1&page_size=100`]: { status: 500, text: "boom" } },
       { label: "upstream error" },
+    ),
+    ...MALFORMED_LISTS.map(([label, reply]) =>
+      resource(
+        `paperless://${name}`,
+        { [`GET ${path}?page=1&page_size=100`]: reply },
+        { label: `malformed list: ${label}` },
+      ),
     ),
   ]),
   resource(

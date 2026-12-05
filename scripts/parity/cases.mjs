@@ -5,6 +5,18 @@ import { join } from "node:path";
 export const J = (json, extra = {}) => ({ json, ...extra });
 export const page = (results, extra = {}) =>
   J({ count: results.length, next: null, previous: null, results, ...extra });
+export const MALFORMED_LISTS = [
+  ["results missing", J({ count: 1 })],
+  ["results null", J({ results: null })],
+  ["null reply", J(null)],
+  ["string results", J({ results: "ab😀", next: null })],
+  ["number results", J({ results: 5 })],
+  ["object results", J({ results: { a: 1 } })],
+  ["boolean results", J({ results: true })],
+  ["array reply", J([])],
+  ["string reply", J("x")],
+  ["number reply", J(5)],
+];
 export const NOT_FOUND = {
   status: 404,
   statusText: "Not Found",

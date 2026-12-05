@@ -1,4 +1,4 @@
-import { J, NOT_FOUND, doc, page, tool } from "./cases.mjs";
+import { J, MALFORMED_LISTS, NOT_FOUND, doc, page, tool } from "./cases.mjs";
 
 const suggestions = {
   correspondents: [3, 4],
@@ -299,6 +299,14 @@ export const cases = [
     { query: "x", tag_id: 2 },
     { [search("x", 1)]: J({ count: 1 }) },
     { label: "reply without results" },
+  ),
+  ...MALFORMED_LISTS.map(([label, reply]) =>
+    tool(
+      "bulk_tag_by_content",
+      { query: "x", tag_id: 2 },
+      { [search("x", 1)]: reply, [bulk]: J({ result: "OK" }) },
+      { label: `malformed list: ${label}` },
+    ),
   ),
   tool(
     "bulk_tag_by_content",

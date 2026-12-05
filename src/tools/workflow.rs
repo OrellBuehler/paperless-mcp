@@ -1,15 +1,9 @@
 use crate::prelude::*;
-
-fn null_read(key: &str) -> Error {
-    Error::named(
-        "TypeError",
-        format!("Cannot read properties of null (reading '{key}')"),
-    )
-}
+use futures_util::FutureExt;
 
 fn nullish(suggestions: &Value, key: &str) -> Result<Option<Value>> {
     if suggestions.is_null() {
-        return Err(null_read(key));
+        return Err(Error::null_read(key));
     }
     Ok(match suggestions.get(key) {
         None | Some(Value::Null) => None,
@@ -44,53 +38,6 @@ fn index0(suggestions: &Value, key: &str) -> Result<Value> {
     })
 }
 
-fn results_error(data: &Value) -> Error {
-    if data.is_null() {
-        return null_read("results");
-    }
-    match data.get("results") {
-        None => Error::named(
-            "TypeError",
-            "data.results is not iterable (cannot read property undefined)",
-        ),
-        Some(Value::Null) => Error::named(
-            "TypeError",
-            "data.results is not iterable (cannot read property null)",
-        ),
-        Some(_) => Error::named(
-            "TypeError",
-            "Spread syntax requires ...iterable[Symbol.iterator] to be a function",
-        ),
-    }
-}
-
-async fn fetch_pages(client: &PaperlessClient, path: &str) -> Result<Vec<Value>> {
-    let mut all = Vec::new();
-    let mut page = 1;
-    loop {
-        let sep = if path.contains('?') { "&" } else { "?" };
-        let data = client
-            .get(&format!("{path}{sep}page={page}&page_size=100"))
-            .await?;
-        match data.get("results") {
-            Some(Value::Array(items)) => all.extend(items.iter().cloned()),
-            Some(Value::String(text)) => all.extend(text.chars().map(|c| json!(c.to_string()))),
-            _ => return Err(results_error(&data)),
-        }
-        let has_next = match data.get("next") {
-            None | Some(Value::Null) | Some(Value::Bool(false)) => false,
-            Some(Value::String(s)) => !s.is_empty(),
-            Some(Value::Number(n)) => n.as_f64().map(|f| f != 0.0).unwrap_or(true),
-            Some(_) => true,
-        };
-        if !has_next {
-            break;
-        }
-        page += 1;
-    }
-    Ok(all)
-}
-
 fn same_value(a: &Value, b: &Value) -> bool {
     match (a, b) {
         (Value::Number(x), Value::Number(y)) => x.as_f64() == y.as_f64(),
@@ -113,10 +60,16 @@ pub fn register(r: &mut Registry) {
             let id = a.num_str("id");
             let suggestions_path = format!("/api/documents/{id}/suggestions/");
             let doc_path = format!("/api/documents/{id}/");
-            let (suggestions, doc) = tokio::try_join!(
-                ctx.client.get(&suggestions_path),
-                ctx.client.get(&doc_path),
-            )?;
+            let mut settled = js::promise_all(vec![
+                ctx.client.get(&suggestions_path).boxed(),
+                ctx.client.get(&doc_path).boxed(),
+            ])
+            .await?
+            .into_iter();
+            let (suggestions, doc) = (
+                settled.next().unwrap_or_default(),
+                settled.next().unwrap_or_default(),
+            );
             let wants = |key: &str| a.bool(key).unwrap_or(true);
             let mut updates = Map::new();
             if wants("apply_correspondent") {
@@ -180,7 +133,7 @@ pub fn register(r: &mut Registry) {
             let qs = Qs::new().add("is_in_inbox", true).add("page_size", max).build();
             let data = ctx.client.get(&format!("/api/documents/{qs}")).await?;
             if data.is_null() {
-                return Err(null_read("results"));
+                return Err(Error::null_read("results"));
             }
             let docs = data
                 .get("results")
@@ -266,7 +219,7 @@ pub fn register(r: &mut Registry) {
         |ctx, a| async move {
             let query = a.req("query");
             let qs = Qs::new().add("query", query).add("fields", "id,title").build();
-            let docs = fetch_pages(&ctx.client, &format!("/api/documents/{qs}")).await?;
+            let docs = ctx.client.fetch_all_pages(&format!("/api/documents/{qs}")).await?;
             let ids: Vec<Value> = docs.iter().map(|d| d.get("id").cloned().unwrap_or(Value::Null)).collect();
             if a.bool("dry_run") == Some(true) {
                 let matching: Vec<Value> = docs.iter().map(|d| pick(d, &["id", "title"])).collect();

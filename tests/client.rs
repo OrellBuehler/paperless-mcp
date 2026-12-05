@@ -311,6 +311,68 @@ async fn fetch_all_pages_uses_ampersand_when_the_path_already_has_a_query() {
 }
 
 #[tokio::test]
+async fn fetch_all_pages_reports_malformed_replies_like_the_spread_in_node() {
+    let cases: Vec<(Value, Result<Vec<Value>, &str>)> = vec![
+        (
+            json!({"count": 1}),
+            Err("data.results is not iterable (cannot read property undefined)"),
+        ),
+        (
+            json!({"results": null}),
+            Err("data.results is not iterable (cannot read property null)"),
+        ),
+        (
+            Value::Null,
+            Err("Cannot read properties of null (reading 'results')"),
+        ),
+        (
+            json!(5),
+            Err("data.results is not iterable (cannot read property undefined)"),
+        ),
+        (
+            json!("x"),
+            Err("data.results is not iterable (cannot read property undefined)"),
+        ),
+        (
+            json!([]),
+            Err("data.results is not iterable (cannot read property undefined)"),
+        ),
+        (
+            json!({"results": 5}),
+            Err("Spread syntax requires ...iterable[Symbol.iterator] to be a function"),
+        ),
+        (
+            json!({"results": {"a": 1}}),
+            Err("Spread syntax requires ...iterable[Symbol.iterator] to be a function"),
+        ),
+        (
+            json!({"results": true}),
+            Err("Spread syntax requires ...iterable[Symbol.iterator] to be a function"),
+        ),
+        (
+            json!({"results": "a\u{1F600}"}),
+            Ok(vec![json!("a"), json!("\u{1F600}")]),
+        ),
+    ];
+    for (reply, expected) in cases {
+        let env = Env::new().await;
+        env.mock_json("GET", "/api/documents/", 200, reply.clone())
+            .await;
+        let got = client(&env, "t", "9")
+            .fetch_all_pages("/api/documents/")
+            .await;
+        match (got, expected) {
+            (Ok(items), Ok(want)) => assert_eq!(items, want, "{reply}"),
+            (Err(e), Err(want)) => {
+                assert_eq!(e.name, "TypeError", "{reply}");
+                assert_eq!(e.message, want, "{reply}");
+            }
+            (got, want) => panic!("{reply}: {got:?} vs {want:?}"),
+        }
+    }
+}
+
+#[tokio::test]
 async fn upload_posts_a_form_with_the_token_and_no_json_content_type() {
     let env = Env::new().await;
     env.mock_json(
