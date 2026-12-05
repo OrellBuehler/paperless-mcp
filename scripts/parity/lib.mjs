@@ -39,13 +39,15 @@ export function buildRust() {
 }
 
 export async function freePort() {
-  return new Promise((resolve) => {
-    const server = createServer();
-    server.listen(0, "127.0.0.1", () => {
-      const { port } = server.address();
-      server.close(() => resolve(port));
+  for (;;) {
+    const port = 20000 + Math.floor(Math.random() * 30000);
+    const free = await new Promise((resolve) => {
+      const server = createServer();
+      server.once("error", () => resolve(false));
+      server.listen(port, "::", () => server.close(() => resolve(true)));
     });
-  });
+    if (free) return port;
+  }
 }
 
 export function sortKeysDeep(value) {
@@ -90,7 +92,8 @@ export function cleanupHomes() {
 }
 
 export class Process {
-  constructor(impl, env, transport, token) {
+  constructor(impl, env, transport, token, protocolVersion) {
+    this.protocolVersion = protocolVersion;
     this.impl = impl;
     this.env = env;
     this.transport = transport;
@@ -121,32 +124,37 @@ export class Process {
       this.exited = this.rpc.exited;
       this.stderr = () => this.rpc.stderr;
       this.init = await Promise.race([
-        this.rpc.initialize(),
+        this.rpc.initialize(this.protocolVersion),
         this.rpc.exited.then((code) => ({ exited: code })),
       ]);
       if (this.init.exited !== undefined)
         throw new Error(`${this.impl} exited early: ${this.rpc.stderr}`);
       return this;
     }
-    const port = await freePort();
-    this.port = port;
-    this.child = spawn(cmd, args, {
-      env: { ...env, MCP_TRANSPORT: "http", PORT: String(port) },
-      stdio: ["ignore", "pipe", "pipe"],
-    });
+    let port;
     let stderr = "";
-    this.child.stderr.on("data", (c) => (stderr += c));
-    this.stderr = () => stderr;
-    this.exited = new Promise((resolve) => this.child.on("exit", resolve));
-    const deadline = Date.now() + 15000;
-    while (!/listening on/.test(stderr)) {
-      if (Date.now() > deadline || this.child.exitCode !== null)
-        throw new Error(`${this.impl} http server failed to start: ${stderr}`);
-      await new Promise((resolve) => setTimeout(resolve, 20));
+    for (let attempt = 0; attempt < 10; attempt++) {
+      port = await freePort();
+      this.child = spawn(cmd, args, {
+        env: { ...env, MCP_TRANSPORT: "http", PORT: String(port) },
+        stdio: ["ignore", "pipe", "pipe"],
+      });
+      stderr = "";
+      this.child.stderr.on("data", (c) => (stderr += c));
+      this.exited = new Promise((resolve) => this.child.on("exit", resolve));
+      const deadline = Date.now() + 15000;
+      while (!/listening on/.test(stderr) && this.child.exitCode === null && Date.now() < deadline)
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      if (/listening on/.test(stderr)) break;
+      this.child.kill("SIGKILL");
+      if (attempt === 9)
+        throw new Error(`${this.impl} http server failed to start: ${stderr.slice(-900)}`);
     }
+    this.port = port;
+    this.stderr = () => stderr;
     this.base = `http://127.0.0.1:${port}`;
     this.rpc = new HttpRpc(this.base, { token: this.token });
-    this.init = await this.rpc.initialize();
+    this.init = await this.rpc.initialize(this.protocolVersion);
     return this;
   }
 
@@ -161,9 +169,9 @@ export class Process {
   }
 }
 
-export async function startPair(env, transport, token) {
-  const node = await new Process("node", env, transport, token).start();
-  const rust = await new Process("rust", env, transport, token).start();
+export async function startPair(env, transport, token, protocolVersion) {
+  const node = await new Process("node", env, transport, token, protocolVersion).start();
+  const rust = await new Process("rust", env, transport, token, protocolVersion).start();
   return { node, rust };
 }
 
@@ -195,4 +203,36 @@ export function normalizeResult(value, mockUrl) {
 
 export function homeExists(p) {
   return existsSync(p.home);
+}
+
+export async function runToExit(impl, env, { transport = "stdio", wait = 2500 } = {}) {
+  const home = mkdtempSync(join(tmpdir(), `parity-${impl}-`));
+  HOMES.push(home);
+  const process_ = new Process(impl, env, transport, "admin");
+  const [cmd, args] = process_.command();
+  const port = await freePort();
+  const child = spawn(cmd, args, {
+    env: {
+      PATH: process.env.PATH,
+      HOME: home,
+      PAPERLESS_MCP_DATA: join(home, "data"),
+      ...(transport === "http" ? { MCP_TRANSPORT: "http", PORT: String(port) } : {}),
+      ...env,
+    },
+    stdio: ["pipe", "pipe", "pipe"],
+  });
+  let stderr = "";
+  let stdout = "";
+  child.stderr.on("data", (c) => (stderr += c));
+  child.stdout.on("data", (c) => (stdout += c));
+  const exit = await Promise.race([
+    new Promise((resolve) => child.on("exit", (code, signal) => resolve({ code, signal }))),
+    new Promise((resolve) => setTimeout(() => resolve({ running: true }), wait)),
+  ]);
+  if (exit.running) child.kill("SIGKILL");
+  return {
+    ...exit,
+    stderr: stderr.split(home).join("<home>").replaceAll(String(port), "<port>"),
+    stdout,
+  };
 }

@@ -30,7 +30,12 @@ pub fn register(r: &mut Registry) {
         None,
         |_| r#"Triage my Paperless inbox.
 
-1. Read the paperless://tags, paperless://correspondents and paperless://document-types resources (or call `list_tags`, `list_correspondents`, `list_document_types\"#.to_string(),
+1. Read the paperless://tags, paperless://correspondents and paperless://document-types resources (or call `list_tags`, `list_correspondents`, `list_document_types`) so you know the existing taxonomy.
+2. Call `process_inbox` to get the inbox documents with Paperless's own suggestions. Focus on documents missing a correspondent, document type or tags. When a suggestion is weak or missing, read the text with `get_document_content`.
+3. Show a table: document id, current title, and your proposed title, correspondent, document type and tags. Prefer existing objects; clearly flag any new correspondent, type or tag you would have to create.
+4. Stop and wait for my confirmation. Then apply only what I approved with `update_document` (its `tags` replaces all tags, so pass the full list) or `bulk_edit_documents` for groups sharing the same change. Keep the inbox tag unless I ask you to remove it.
+
+Do not create, change or delete anything before I confirm."#.to_string(),
     );
 
     r.prompt(
@@ -116,6 +121,11 @@ Do not change anything without my confirmation."#)
         None,
         |_| r#"Help me clean up my Paperless tags.
 
-1. Read the paperless://tags resource (or call `list_tags\"#.to_string(),
+1. Read the paperless://tags resource (or call `list_tags`) to get every tag with its document count.
+2. Identify unused tags (document_count 0) and near-duplicates: case, spelling, singular/plural or language variants, and tags that duplicate a correspondent or document type.
+3. Propose a plan: for each merge, the tag to keep and the tags to retire; list unused tags as deletion candidates. Never touch inbox tags (is_inbox_tag).
+4. Wait for my explicit confirmation of each item. To merge, find the documents with `list_documents` and tags__id__all set to the old tag (it returns one page, so set page_size or page through all results), then call `bulk_edit_documents` with method modify_tags and parameters { add_tags: [keep], remove_tags: [old] }. On Paperless-ngx 3.5+ the change is applied in the background and the call returns a task_id: wait for that task to succeed with `list_tasks` before checking. Verify the old tag has no documents left.
+5. Before proposing to delete a tag, check what still references it: saved view filter rules (paperless://saved-views or `list_saved_views`), mail rules (`list_mail_rules`) and workflows (`list_workflows`). Report those references and update them first if I agree.
+6. Only call `delete_tag` for a tag whose deletion I confirmed. Never delete without confirmation."#.to_string(),
     );
 }

@@ -99,6 +99,250 @@ fn json_error(status: u16, message: &str) -> Resp {
     r
 }
 
+fn rpc_error(status: u16, code: i32, message: &str) -> Resp {
+    let mut r = Response::new(Body::from(
+        serde_json::to_string(
+            &json!({"jsonrpc": "2.0", "error": {"code": code, "message": message}, "id": null}),
+        )
+        .unwrap_or_default(),
+    ));
+    *r.status_mut() = StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
+    r.headers_mut().insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("application/json"),
+    );
+    r
+}
+
+const SUPPORTED_PROTOCOLS: [&str; 5] = [
+    "2025-11-25",
+    "2025-06-18",
+    "2025-03-26",
+    "2024-11-05",
+    "2024-10-07",
+];
+
+fn is_int_id(v: &Value) -> bool {
+    match v {
+        Value::String(_) => true,
+        Value::Number(n) => {
+            n.is_i64() || n.is_u64() || n.as_f64().is_some_and(|f| f.fract() == 0.0)
+        }
+        _ => false,
+    }
+}
+
+fn only_keys(o: &serde_json::Map<String, Value>, allowed: &[&str]) -> bool {
+    o.keys().all(|k| allowed.contains(&k.as_str()))
+}
+
+fn is_request(v: &Value) -> bool {
+    let Some(o) = v.as_object() else { return false };
+    o.get("jsonrpc").and_then(Value::as_str) == Some("2.0")
+        && only_keys(o, &["jsonrpc", "id", "method", "params"])
+        && o.get("id").is_some_and(is_int_id)
+        && o.get("method").is_some_and(Value::is_string)
+        && o.get("params").is_none_or(Value::is_object)
+}
+
+fn is_notification(v: &Value) -> bool {
+    let Some(o) = v.as_object() else { return false };
+    o.get("jsonrpc").and_then(Value::as_str) == Some("2.0")
+        && only_keys(o, &["jsonrpc", "method", "params"])
+        && o.get("method").is_some_and(Value::is_string)
+        && o.get("params").is_none_or(Value::is_object)
+}
+
+fn is_response(v: &Value) -> bool {
+    let Some(o) = v.as_object() else { return false };
+    if o.get("jsonrpc").and_then(Value::as_str) != Some("2.0") {
+        return false;
+    }
+    if let Some(result) = o.get("result") {
+        return only_keys(o, &["jsonrpc", "id", "result"])
+            && o.get("id").is_some_and(is_int_id)
+            && result.is_object();
+    }
+    let Some(err) = o.get("error").and_then(Value::as_object) else {
+        return false;
+    };
+    only_keys(o, &["jsonrpc", "id", "error"])
+        && o.get("id").is_none_or(is_int_id)
+        && err.get("code").is_some_and(is_int_id_number)
+        && err.get("message").is_some_and(Value::is_string)
+}
+
+fn is_int_id_number(v: &Value) -> bool {
+    v.is_number() && is_int_id(v)
+}
+
+fn is_message(v: &Value) -> bool {
+    is_request(v) || is_notification(v) || is_response(v)
+}
+
+fn is_initialize(v: &Value) -> bool {
+    if !is_request(v) || v.get("method").and_then(Value::as_str) != Some("initialize") {
+        return false;
+    }
+    let Some(p) = v.get("params").and_then(Value::as_object) else {
+        return false;
+    };
+    p.get("protocolVersion").is_some_and(Value::is_string)
+        && p.get("capabilities").is_some_and(Value::is_object)
+        && p.get("clientInfo")
+            .and_then(Value::as_object)
+            .is_some_and(|c| {
+                c.get("name").is_some_and(Value::is_string)
+                    && c.get("version").is_some_and(Value::is_string)
+            })
+}
+
+fn media_type(value: Option<&str>) -> Option<String> {
+    let v = value?;
+    let essence = v
+        .split(';')
+        .next()
+        .unwrap_or("")
+        .trim()
+        .to_ascii_lowercase();
+    if essence.is_empty() {
+        None
+    } else {
+        Some(essence)
+    }
+}
+
+fn protocol_error(headers: &HeaderMap) -> Option<Resp> {
+    let v = headers.get("mcp-protocol-version")?.to_str().ok()?;
+    if SUPPORTED_PROTOCOLS.contains(&v) {
+        return None;
+    }
+    Some(rpc_error(
+        400,
+        -32000,
+        &format!(
+            "Bad Request: Unsupported protocol version: {v} (supported versions: {})",
+            SUPPORTED_PROTOCOLS.join(", ")
+        ),
+    ))
+}
+
+fn session_error(headers: &HeaderMap, has_session: bool) -> Option<Resp> {
+    if !has_session {
+        return Some(rpc_error(
+            400,
+            -32000,
+            "Bad Request: Server not initialized",
+        ));
+    }
+    protocol_error(headers)
+}
+
+fn sdk_check(method: &Method, headers: &HeaderMap, body: &[u8], has_session: bool) -> Option<Resp> {
+    let header_str = |name: &str| headers.get(name).and_then(|v| v.to_str().ok());
+    match *method {
+        Method::GET => {
+            if !header_str("accept").is_some_and(|a| a.contains("text/event-stream")) {
+                return Some(rpc_error(
+                    406,
+                    -32000,
+                    "Not Acceptable: Client must accept text/event-stream",
+                ));
+            }
+            session_error(headers, has_session)
+        }
+        Method::DELETE => session_error(headers, has_session),
+        Method::POST => {
+            let accept = header_str("accept");
+            if !accept.is_some_and(|a| a.contains("application/json"))
+                || !accept.is_some_and(|a| a.contains("text/event-stream"))
+            {
+                return Some(rpc_error(
+                    406,
+                    -32000,
+                    "Not Acceptable: Client must accept both application/json and text/event-stream",
+                ));
+            }
+            if media_type(header_str("content-type")).as_deref() != Some("application/json") {
+                return Some(rpc_error(
+                    415,
+                    -32000,
+                    "Unsupported Media Type: Content-Type must be application/json",
+                ));
+            }
+            let Ok(raw) = serde_json::from_slice::<Value>(body) else {
+                return Some(rpc_error(400, -32700, "Parse error: Invalid JSON"));
+            };
+            let messages: Vec<&Value> = match &raw {
+                Value::Array(a) => {
+                    if a.len() > 100 {
+                        return Some(rpc_error(
+                            400,
+                            -32600,
+                            "Invalid Request: Batch must not exceed 100 messages",
+                        ));
+                    }
+                    a.iter().collect()
+                }
+                other => vec![other],
+            };
+            if !messages.iter().all(|m| is_message(m)) {
+                return Some(rpc_error(
+                    400,
+                    -32700,
+                    "Parse error: Invalid JSON-RPC message",
+                ));
+            }
+            if messages.iter().any(|m| is_initialize(m)) {
+                if has_session {
+                    return Some(rpc_error(
+                        400,
+                        -32600,
+                        "Invalid Request: Server already initialized",
+                    ));
+                }
+                if messages.len() > 1 {
+                    return Some(rpc_error(
+                        400,
+                        -32600,
+                        "Invalid Request: Only one initialization request is allowed",
+                    ));
+                }
+                return None;
+            }
+            session_error(headers, has_session)
+        }
+        _ => {
+            let mut r = rpc_error(405, -32000, "Method not allowed.");
+            r.headers_mut()
+                .insert(header::ALLOW, HeaderValue::from_static("GET, POST, DELETE"));
+            Some(r)
+        }
+    }
+}
+
+fn unbatch(bytes: Vec<u8>) -> Vec<u8> {
+    match serde_json::from_slice::<Value>(&bytes) {
+        Ok(Value::Array(mut a)) if a.len() == 1 => {
+            serde_json::to_vec(&a.remove(0)).unwrap_or(bytes)
+        }
+        _ => bytes,
+    }
+}
+
+fn echo_session<B>(res: &mut Response<B>, sid: &str) {
+    let sse = res
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v.starts_with("text/event-stream"));
+    if sse && !res.headers().contains_key("mcp-session-id") {
+        if let Ok(v) = HeaderValue::from_str(sid) {
+            res.headers_mut().insert("mcp-session-id", v);
+        }
+    }
+}
+
 fn empty(status: u16) -> Resp {
     let mut r = Response::new(Body::empty());
     *r.status_mut() = StatusCode::from_u16(status).unwrap_or(StatusCode::OK);
@@ -263,6 +507,18 @@ impl HttpState {
             .and_then(|v| v.to_str().ok())
             .map(str::to_string);
         let mut res = self.route(req, origin.as_deref()).await;
+        if res
+            .headers()
+            .get(header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .map(|v| v.starts_with("text/event-stream"))
+            .unwrap_or(false)
+        {
+            res.headers_mut().insert(
+                header::CACHE_CONTROL,
+                HeaderValue::from_static("no-cache, no-transform"),
+            );
+        }
         set_cors(
             &self.config,
             self.oauth.is_some(),
@@ -343,16 +599,21 @@ impl HttpState {
                 Ok(b) => b,
                 Err(e) => return e.response(),
             };
+            if let Some(r) = sdk_check(&parts.method, &parts.headers, &bytes, true) {
+                return r;
+            }
+            if parts.method == Method::DELETE {
+                self.sessions.lock().unwrap().shift_remove(sid);
+                self.drop_session(sid).await;
+                return empty(200);
+            }
             let credential = credential.unwrap();
             parts.extensions.insert(credential);
-            let is_delete = parts.method == Method::DELETE;
-            let response = self
+            let mut response = self
                 .service
-                .handle(Request::from_parts(parts, Body::from(bytes)))
+                .handle(Request::from_parts(parts, Body::from(unbatch(bytes))))
                 .await;
-            if is_delete && response.status().is_success() {
-                self.sessions.lock().unwrap().shift_remove(sid);
-            }
+            echo_session(&mut response, sid);
             return response.map(Body::new);
         }
         let Some(credential) = credential else {
@@ -375,11 +636,14 @@ impl HttpState {
             Ok(b) => b,
             Err(e) => return e.response(),
         };
+        if let Some(r) = sdk_check(&parts.method, &parts.headers, &bytes, false) {
+            return r;
+        }
         let key = credential.key.clone();
         parts.extensions.insert(credential);
         let response = self
             .service
-            .handle(Request::from_parts(parts, Body::from(bytes)))
+            .handle(Request::from_parts(parts, Body::from(unbatch(bytes))))
             .await;
         if let Some(sid) = response
             .headers()

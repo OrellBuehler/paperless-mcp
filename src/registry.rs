@@ -402,7 +402,7 @@ impl Registry {
         let args = match &entry.args {
             None => Args::default(),
             Some(schema) => {
-                let raw = arguments.map(Value::Object);
+                let raw = Some(Value::Object(arguments.unwrap_or_default()));
                 match schema.parse(raw.as_ref()) {
                     Ok(Value::Object(m)) => Args(m),
                     Ok(_) => Args::default(),

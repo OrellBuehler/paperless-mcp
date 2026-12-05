@@ -19,6 +19,7 @@ import {
   moduleTools,
   normalizeResult,
   same,
+  sortKeysDeep,
   startPair,
   stopPair,
   stripExecution,
@@ -59,7 +60,7 @@ const DEFAULT_ROUTES = [["GET /api/profile/", { json: { id: 1, username: "parity
 const results = [];
 function record(module, label, status, detail = "") {
   results.push({ module, label, status, detail });
-  const mark = { pass: ".", fail: "F", missing: "M", skip: "s" }[status];
+  const mark = { pass: ".", fail: "F", missing: "M", skip: "s", known: "k" }[status];
   if (verbose || status === "fail") {
     console.log(`${status.toUpperCase().padEnd(7)} ${module}: ${label}`);
     if (detail && status === "fail") console.log(detail.replace(/^/gm, "        "));
@@ -71,7 +72,11 @@ let freshCounter = 0;
 async function getPair(env = {}, transport = "stdio", token = "admin", fresh = false) {
   const key = JSON.stringify([env, transport, token, fresh ? ++freshCounter : 0]);
   if (!pairs.has(key)) {
-    const pair = await startPair({ PAPERLESS_URL: mock.url, ...env }, transport, token);
+    const resolved = Object.fromEntries(
+      Object.entries(env).map(([k, v]) => [k, String(v).replaceAll("${MOCK}", mock.url)]),
+    );
+    mock.reset(DEFAULT_ROUTES);
+    const pair = await startPair({ PAPERLESS_URL: mock.url, ...resolved }, transport, token);
     pair.lists = {};
     for (const impl of ["node", "rust"]) {
       const res = await pair[impl].rpc.request("tools/list", {});
@@ -80,6 +85,12 @@ async function getPair(env = {}, transport = "stdio", token = "admin", fresh = f
     pairs.set(key, pair);
   }
   return pairs.get(key);
+}
+
+function scrub(value, home) {
+  const raw = JSON.stringify(value);
+  if (raw === undefined) return value;
+  return JSON.parse(raw.split(home).join("<home>").split(mock.url).join("<mock>"));
 }
 
 async function perform(rpc, step) {
@@ -135,9 +146,11 @@ async function runCase(module, c, transport) {
         seen.push({ thrown: String(e) });
       }
     }
+    const strict = steps.some((st) => st.method === "tools/list");
+    const shaped = c.steps ? seen : seen[0];
     out[impl] = {
-      result: normalizeResult(c.steps ? seen : seen[0], mock.url),
-      log: normalizeResult(mock.takeLog({ unordered: c.unordered }), mock.url),
+      result: scrub(strict ? shaped : sortKeysDeep(shaped), pair[impl].home),
+      log: scrub(mock.takeLog({ unordered: c.unordered }), pair[impl].home),
     };
   }
   if (flag("--dump")) console.log(`\n== ${label}\n${JSON.stringify(out.node).slice(0, 700)}`);
@@ -154,7 +167,9 @@ async function runCase(module, c, transport) {
     for (const [key, p] of pairs) if (p === pair) pairs.delete(key);
     await stopPair(pair);
   }
-  if (problems.length) record(module, label, "fail", problems.join("\n"));
+  if (problems.length && c.known)
+    record(module, label, "known", `${c.known}\n${problems.join("\n")}`);
+  else if (problems.length) record(module, label, "fail", problems.join("\n"));
   else record(module, label, "pass");
 }
 
@@ -217,7 +232,7 @@ cleanupHomes();
 
 const count = (s) => results.filter((r) => r.status === s).length;
 console.log(
-  `\n\nparity: ${count("pass")} passed, ${count("fail")} failed, ${count("missing")} missing, ${count("skip")} skipped`,
+  `\n\nparity: ${count("pass")} passed, ${count("fail")} failed, ${count("missing")} missing, ${count("skip")} skipped, ${count("known")} known differences`,
 );
 const byModule = {};
 for (const r of results)
