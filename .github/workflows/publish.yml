@@ -1,8 +1,8 @@
 name: Publish
 
 on:
-  release:
-    types: [published]
+  push:
+    tags: ["v*"]
   workflow_dispatch:
 
 permissions:
@@ -59,8 +59,8 @@ jobs:
         if: steps.published.outputs.skip == 'false'
         run: npm publish
 
-  release-assets:
-    if: github.event_name == 'release'
+  release:
+    if: github.ref_type == 'tag'
     needs: publish
     runs-on: ubuntu-latest
     permissions:
@@ -70,11 +70,11 @@ jobs:
         with:
           path: artifacts
           pattern: binary-*
-      - name: Attach binaries to the release
+      - name: Create the release with binaries
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
-          TAG: ${{ github.event.release.tag_name }}
+          TAG: ${{ github.ref_name }}
         run: |
           mkdir assets
           for dir in artifacts/binary-*; do
@@ -87,4 +87,6 @@ jobs:
             done
           done
           (cd assets && sha256sum paperless-mcp-* > SHA256SUMS && cat SHA256SUMS)
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --draft --verify-tag --title "$TAG" --generate-notes
           gh release upload "$TAG" assets/* --clobber
+          gh release edit "$TAG" --draft=false --latest
