@@ -18,7 +18,7 @@ reqwest = { version = "0.13", default-features = false, features = ["rustls-no-p
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 futures-util = { version = "0.3.34", default-features = false, features = ["alloc"] }
 http = "1"
-base64 = "0.22"
+base64 = "0.23"
 url = "2"
 sha2 = "0.10"
 rand = "0.9"
