@@ -4,8 +4,43 @@ use std::collections::HashSet;
 
 const INHERITED: [&[u8]; 4] = [b"Resources", b"MediaBox", b"CropBox", b"Rotate"];
 
+const ENCRYPTED: &str = "Input document to `PDFDocument.load` is encrypted. You can use `PDFDocument.load(..., { ignoreEncryption: true })` if you wish to load the document anyways.";
+
+fn no_header(bytes: &[u8]) -> Error {
+    let mut line = 0usize;
+    let mut col = 0usize;
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'\n' => {
+                line += 2;
+                col = 0;
+            }
+            b'\r' if bytes.get(i + 1) == Some(&b'\n') => {}
+            b'\r' => {
+                line += 2;
+                col = 0;
+            }
+            _ => col += 2,
+        }
+        i += 1;
+    }
+    Error::new(format!(
+        "Failed to parse PDF document (line:{line} col:{col} offset={}): No PDF header found",
+        bytes.len()
+    ))
+}
+
 fn load(bytes: &[u8]) -> Result<Document> {
-    Document::load_mem(bytes).map_err(|e| Error::new(format!("Failed to parse PDF document: {e}")))
+    if !bytes.windows(5).any(|w| w == b"%PDF-") {
+        return Err(no_header(bytes));
+    }
+    let doc = Document::load_mem(bytes)
+        .map_err(|e| Error::new(format!("Failed to parse PDF document: {e}")))?;
+    if doc.trailer.has(b"Encrypt") {
+        return Err(Error::new(ENCRYPTED));
+    }
+    Ok(doc)
 }
 
 pub fn page_count(bytes: &[u8]) -> Result<usize> {
@@ -79,25 +114,29 @@ pub fn copy_pages(bytes: &[u8], pages: &[usize]) -> Result<Vec<u8>> {
     Ok(out)
 }
 
-pub fn page_texts_lopdf(bytes: &[u8]) -> Result<Vec<String>> {
-    let doc = load(bytes)?;
-    let numbers: Vec<u32> = doc.get_pages().keys().copied().collect();
-    Ok(numbers
-        .into_iter()
-        .map(|n| doc.extract_text(&[n]).unwrap_or_default())
-        .collect())
-}
-
-pub fn page_texts_inspector(bytes: &[u8]) -> Result<Vec<String>> {
-    let count = page_count(bytes)?;
+pub fn page_texts(bytes: &[u8]) -> Result<Vec<String>> {
+    if bytes.is_empty() {
+        return Err(Error::new(
+            "The PDF file is empty, i.e. its size is zero bytes.",
+        ));
+    }
+    let doc =
+        Document::load_mem(bytes).map_err(|e| Error::new(format!("Invalid PDF structure: {e}")))?;
+    if doc.trailer.has(b"Encrypt") {
+        return Err(Error::new(
+            "Encrypted PDFs are not supported for text extraction",
+        ));
+    }
+    let count = doc.get_pages().len();
     let items = pdf_inspector::extractor::extract_text_with_positions_mem(bytes)
-        .map_err(|e| Error::new(e.to_string()))?;
+        .map_err(|e| Error::new(format!("Invalid PDF structure: {e}")))?;
     let mut pages = vec![String::new(); count];
     let mut last: Option<(usize, f32)> = None;
     for item in items {
-        let idx = (item.page as usize)
-            .saturating_sub(1)
-            .min(count.saturating_sub(1));
+        if !matches!(item.item_type, pdf_inspector::types::ItemType::Text) {
+            continue;
+        }
+        let idx = (item.page as usize).saturating_sub(1);
         if idx >= pages.len() {
             continue;
         }
