@@ -1,28 +1,31 @@
 # syntax=docker/dockerfile:1
 
-FROM node:26-bookworm-slim AS build
+FROM rust:1-alpine AS build
+RUN apk add --no-cache gcc musl-dev
 WORKDIR /app
-RUN apt-get update \
-  && apt-get install -y --no-install-recommends python3 make g++ \
-  && rm -rf /var/lib/apt/lists/*
-COPY package.json package-lock.json tsconfig.json ./
+COPY .cargo ./.cargo
+COPY Cargo.toml Cargo.lock ./
+RUN mkdir src \
+  && touch src/lib.rs \
+  && echo 'fn main() {}' > src/main.rs \
+  && cargo build --release --locked \
+  && rm -rf src
 COPY src ./src
-RUN npm ci
-RUN npm run build
-RUN npm prune --omit=dev
+RUN touch src/lib.rs src/main.rs \
+  && cargo build --release --locked
 
-FROM node:26-bookworm-slim AS runtime
-WORKDIR /app
-ENV NODE_ENV=production \
-    MCP_TRANSPORT=http \
+FROM alpine:3 AS runtime
+RUN apk add --no-cache ca-certificates su-exec \
+  && addgroup -g 1000 node \
+  && adduser -D -u 1000 -G node node \
+  && mkdir /data \
+  && chown node:node /data
+ENV MCP_TRANSPORT=http \
     PORT=3001 \
     PAPERLESS_MCP_DATA=/data
-COPY --from=build /app/node_modules ./node_modules
-COPY --from=build /app/dist ./dist
-COPY package.json ./
+COPY --from=build /app/target/release/paperless-mcp /usr/local/bin/paperless-mcp
 COPY docker-entrypoint.sh /usr/local/bin/
-RUN mkdir /data && chown node:node /data
 VOLUME ["/data"]
 EXPOSE 3001
 ENTRYPOINT ["docker-entrypoint.sh"]
-CMD ["node", "dist/index.js"]
+CMD ["paperless-mcp"]
