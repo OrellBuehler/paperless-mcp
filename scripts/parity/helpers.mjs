@@ -226,11 +226,15 @@ export const cases = [
     {},
     {
       label: "unreachable host",
-      known:
-        "reqwest does not expose the resolver error text; the message is mapped for the private-address resolver only (plain transport differs: Node says getaddrinfo ENOTFOUND host)",
     },
   ),
   tool("upload_from_url", { url: "ftp://example.com/x.pdf" }, {}, { label: "unsupported scheme" }),
+  tool(
+    "upload_from_url",
+    { url: "http://example.invalid:8080/x" },
+    {},
+    { label: "unreachable host with port" },
+  ),
   tool("upload_from_url", { url: "not a url" }, {}, { label: "invalid url" }),
   tool("upload_from_url", { url: "file:///etc/passwd" }, {}, { label: "file scheme" }),
   tool(
@@ -239,8 +243,6 @@ export const cases = [
     {},
     {
       label: "connection refused",
-      known:
-        "Node prints connect ECONNREFUSED <address>:<port>; reqwest does not expose the address",
     },
   ),
 ];

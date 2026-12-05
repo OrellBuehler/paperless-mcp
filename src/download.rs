@@ -69,11 +69,14 @@ fn private_error(host: &str) -> Error {
     ))
 }
 
-struct PublicResolver;
+struct PublicResolver {
+    block_private: bool,
+}
 
 impl Resolve for PublicResolver {
     fn resolve(&self, name: Name) -> Resolving {
         let host = name.as_str().to_string();
+        let block_private = self.block_private;
         Box::pin(async move {
             let found: Vec<SocketAddr> = tokio::net::lookup_host((host.as_str(), 0))
                 .await
@@ -84,10 +87,11 @@ impl Resolve for PublicResolver {
                     ))
                 })?
                 .collect();
-            if found.is_empty()
-                || found
-                    .iter()
-                    .any(|a| is_private_address(&a.ip().to_string()))
+            if block_private
+                && (found.is_empty()
+                    || found
+                        .iter()
+                        .any(|a| is_private_address(&a.ip().to_string())))
             {
                 return Err(
                     Box::new(private_error(&host)) as Box<dyn std::error::Error + Send + Sync>
@@ -110,7 +114,7 @@ pub struct Downloaded {
     pub headers: HeaderMap,
 }
 
-fn source_message(e: &reqwest::Error) -> String {
+async fn source_message(e: &reqwest::Error, url: &url::Url) -> String {
     let mut cur: Option<&(dyn std::error::Error + 'static)> = Some(e);
     while let Some(err) = cur {
         if let Some(inner) = err.downcast_ref::<Error>() {
@@ -128,12 +132,35 @@ fn source_message(e: &reqwest::Error) -> String {
                 _ => "",
             };
             if !code.is_empty() {
-                return format!("connect {code}");
+                return match dialed(url).await {
+                    Some(address) => format!("connect {code} {address}"),
+                    None => format!("connect {code}"),
+                };
             }
         }
         cur = err.source();
     }
     e.to_string()
+}
+
+async fn dialed(url: &url::Url) -> Option<String> {
+    let host = url
+        .host_str()?
+        .trim_start_matches('[')
+        .trim_end_matches(']');
+    let port = url.port_or_known_default()?;
+    let ip = match host.parse::<IpAddr>() {
+        Ok(ip) => ip,
+        Err(_) => {
+            let mut found = tokio::net::lookup_host((host, port)).await.ok()?;
+            let first = found.next()?;
+            if found.next().is_some() {
+                return None;
+            }
+            first.ip()
+        }
+    };
+    Some(format!("{ip}:{port}"))
 }
 
 pub async fn download_url(url: &url::Url, opts: DownloadOptions) -> Result<Downloaded> {
@@ -149,9 +176,13 @@ pub async fn download_url(url: &url::Url, opts: DownloadOptions) -> Result<Downl
     #[allow(deprecated)]
     let _ = rustls::crypto::ring::default_provider().install_default();
     let mut builder = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none());
-    if opts.block_private {
-        builder = builder.dns_resolver(Arc::new(PublicResolver));
+    #[cfg(target_os = "linux")]
+    {
+        builder = builder.tcp_user_timeout(None::<Duration>);
     }
+    builder = builder.dns_resolver(Arc::new(PublicResolver {
+        block_private: opts.block_private,
+    }));
     let client = builder.build().map_err(|e| Error::new(e.to_string()))?;
     let too_large = || {
         Error::new(format!(
@@ -174,11 +205,17 @@ pub async fn download_url(url: &url::Url, opts: DownloadOptions) -> Result<Downl
         .send();
     let mut res = if timed {
         match tokio::time::timeout(idle, send).await {
-            Ok(r) => r.map_err(|e| Error::new(source_message(&e)))?,
+            Ok(r) => match r {
+                Ok(r) => r,
+                Err(e) => return Err(Error::new(source_message(&e, url).await)),
+            },
             Err(_) => return Err(idle_error()),
         }
     } else {
-        send.await.map_err(|e| Error::new(source_message(&e)))?
+        match send.await {
+            Ok(r) => r,
+            Err(e) => return Err(Error::new(source_message(&e, url).await)),
+        }
     };
     let status = res.status();
     if !status.is_success() {
@@ -211,7 +248,11 @@ pub async fn download_url(url: &url::Url, opts: DownloadOptions) -> Result<Downl
         } else {
             res.chunk().await
         };
-        match next.map_err(|e| Error::new(source_message(&e)))? {
+        let next = match next {
+            Ok(c) => c,
+            Err(e) => return Err(Error::new(source_message(&e, url).await)),
+        };
+        match next {
             Some(chunk) => {
                 if (data.len() + chunk.len()) as u64 > opts.max_bytes {
                     return Err(too_large());

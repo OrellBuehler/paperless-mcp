@@ -214,3 +214,20 @@ async fn download_url_times_out_when_the_server_stops_sending() {
         err.message
     );
 }
+
+#[tokio::test]
+async fn download_url_reports_connection_and_lookup_failures_like_node() {
+    let port = {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        listener.local_addr().unwrap().port()
+    };
+    let refused = Url::parse(&format!("http://127.0.0.1:{port}/x")).unwrap();
+    let err = download_url(&refused, OPTIONS).await.err().unwrap();
+    assert_eq!(
+        err.message,
+        format!("connect ECONNREFUSED 127.0.0.1:{port}")
+    );
+    let missing = Url::parse("http://example.invalid:8080/x").unwrap();
+    let err = download_url(&missing, OPTIONS).await.err().unwrap();
+    assert_eq!(err.message, "getaddrinfo ENOTFOUND example.invalid");
+}
