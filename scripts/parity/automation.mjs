@@ -1,8 +1,4 @@
 import { J, NOT_FOUND, page, tool } from "./cases.mjs";
-import { sortKeysDeep } from "./lib.mjs";
-
-const MIN_ITEMS_ORDER =
-  "src/schema.rs emits minItems after type/items for array().min(), zod emits it first (documents of run_workflow); shared schema code";
 
 const triggers = [
   { type: 1, sources: [1, 2], filter_filename: "*.pdf", filter_has_tags: [3] },
@@ -246,8 +242,6 @@ export async function suite(h, module) {
       const tag = `${label} [${transport}]`;
       if (!lists.node || !lists.rust) h.record(module, tag, "fail", "tools/list failed");
       else if (h.same(lists.node, lists.rust)) h.record(module, tag, "pass");
-      else if (h.same(sortKeysDeep(lists.node), sortKeysDeep(lists.rust)))
-        h.record(module, tag, "known", MIN_ITEMS_ORDER);
       else h.record(module, tag, "fail", h.diff(lists.node, lists.rust));
     }
   }

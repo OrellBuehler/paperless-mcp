@@ -260,14 +260,14 @@ impl S {
                 m.insert("enum".into(), json!(values));
             }
             Kind::Array { item, min, max } => {
-                m.insert("type".into(), json!("array"));
-                m.insert("items".into(), item.json());
                 if let Some(n) = min {
                     m.insert("minItems".into(), json!(n));
                 }
                 if let Some(n) = max {
                     m.insert("maxItems".into(), json!(n));
                 }
+                m.insert("type".into(), json!("array"));
+                m.insert("items".into(), item.json());
             }
             Kind::Object(fields) => {
                 m.insert("type".into(), json!("object"));
@@ -320,11 +320,11 @@ impl S {
         let mut out = Map::new();
         let leading = self.optional || self.default.is_some();
         if leading {
-            if let Some(d) = &self.description {
-                out.insert("description".into(), json!(d));
-            }
             if let Some(d) = &self.default {
                 out.insert("default".into(), d.clone());
+            }
+            if let Some(d) = &self.description {
+                out.insert("description".into(), json!(d));
             }
         }
         for (k, v) in self.nullable_body() {
@@ -516,7 +516,26 @@ impl S {
                 let Value::Array(items) = value else {
                     return self.fail(path, issues, self.type_error(Some(value)));
                 };
+                if let Some(n) = max {
+                    if items.len() > *n {
+                        add(
+                            path,
+                            issues,
+                            format!("Too big: expected array to have <={n} items"),
+                        );
+                        return None;
+                    }
+                }
                 let mut ok = true;
+                let mut out = Vec::new();
+                for (i, v) in items.iter().enumerate() {
+                    path.push(format!("[{i}]"));
+                    match item.check(Some(v), path, issues) {
+                        Some(v) => out.push(v),
+                        None => ok = false,
+                    }
+                    path.pop();
+                }
                 if let Some(n) = min {
                     if items.len() < *n {
                         ok = false;
@@ -526,25 +545,6 @@ impl S {
                             format!("Too small: expected array to have >={n} items"),
                         );
                     }
-                }
-                if let Some(n) = max {
-                    if items.len() > *n {
-                        ok = false;
-                        add(
-                            path,
-                            issues,
-                            format!("Too big: expected array to have <={n} items"),
-                        );
-                    }
-                }
-                let mut out = Vec::new();
-                for (i, v) in items.iter().enumerate() {
-                    path.push(format!("[{i}]"));
-                    match item.check(Some(v), path, issues) {
-                        Some(v) => out.push(v),
-                        None => ok = false,
-                    }
-                    path.pop();
                 }
                 ok.then(|| Value::Array(out))
             }
@@ -787,6 +787,138 @@ mod tests {
         assert_eq!(
             out,
             json!({"b": "abc", "k": {"z": 1}, "j": false, "m": [{"x": "y"}]})
+        );
+    }
+
+    fn emitted(s: S) -> String {
+        object(vec![("a", s)]).json()["properties"]["a"].to_string()
+    }
+
+    #[test]
+    fn orders_json_schema_keys_like_zod() {
+        assert_eq!(
+            emitted(array(number()).min(1)),
+            r#"{"minItems":1,"type":"array","items":{"type":"number"}}"#
+        );
+        assert_eq!(
+            emitted(array(number()).min(1).max(3)),
+            r#"{"minItems":1,"maxItems":3,"type":"array","items":{"type":"number"}}"#
+        );
+        assert_eq!(
+            emitted(array(number()).max(2)),
+            r#"{"maxItems":2,"type":"array","items":{"type":"number"}}"#
+        );
+        assert_eq!(
+            emitted(array(number()).min(2).optional().describe("x")),
+            r#"{"description":"x","minItems":2,"type":"array","items":{"type":"number"}}"#
+        );
+        assert_eq!(
+            emitted(array(number()).min(2).nullable()),
+            r#"{"anyOf":[{"minItems":2,"type":"array","items":{"type":"number"}},{"type":"null"}]}"#
+        );
+        assert_eq!(
+            emitted(array(number()).min(2).default(json!([1, 2])).describe("x")),
+            r#"{"default":[1,2],"description":"x","minItems":2,"type":"array","items":{"type":"number"}}"#
+        );
+        assert_eq!(
+            emitted(array(object(vec![("a", number().optional())])).min(1)),
+            r#"{"minItems":1,"type":"array","items":{"type":"object","properties":{"a":{"type":"number"}}}}"#
+        );
+        assert_eq!(
+            emitted(string().min(1).max(5)),
+            r#"{"type":"string","minLength":1,"maxLength":5}"#
+        );
+        assert_eq!(
+            emitted(string().length(3)),
+            r#"{"type":"string","minLength":3,"maxLength":3}"#
+        );
+        assert_eq!(
+            emitted(string().min(1).regex("^a$", |_| true)),
+            r#"{"type":"string","minLength":1,"pattern":"^a$"}"#
+        );
+        assert_eq!(
+            emitted(string().regex("^a$", |_| true).nullable()),
+            r#"{"anyOf":[{"type":"string","pattern":"^a$"},{"type":"null"}]}"#
+        );
+        assert_eq!(
+            emitted(string().min(2).nullable()),
+            r#"{"anyOf":[{"type":"string","minLength":2},{"type":"null"}]}"#
+        );
+        assert_eq!(
+            emitted(number().min(1).max(5)),
+            r#"{"type":"number","minimum":1,"maximum":5}"#
+        );
+        assert_eq!(
+            emitted(number().gt(1.0).lt(5.0)),
+            r#"{"type":"number","exclusiveMinimum":1,"exclusiveMaximum":5}"#
+        );
+        assert_eq!(
+            emitted(int().gt(1.0)),
+            r#"{"type":"integer","exclusiveMinimum":1,"maximum":9007199254740991}"#
+        );
+        assert_eq!(
+            emitted(int().lt(1.0)),
+            r#"{"type":"integer","minimum":-9007199254740991,"exclusiveMaximum":1}"#
+        );
+        assert_eq!(
+            emitted(int().min(1).lt(9.0)),
+            r#"{"type":"integer","minimum":1,"exclusiveMaximum":9}"#
+        );
+        assert_eq!(
+            emitted(int().nullable()),
+            r#"{"anyOf":[{"type":"integer","minimum":-9007199254740991,"maximum":9007199254740991},{"type":"null"}]}"#
+        );
+        assert_eq!(
+            emitted(number().min(1).nullable()),
+            r#"{"anyOf":[{"type":"number","minimum":1},{"type":"null"}]}"#
+        );
+        assert_eq!(
+            emitted(number().nullable()),
+            r#"{"type":["number","null"]}"#
+        );
+        assert_eq!(
+            emitted(string_enum(&["a", "b"]).nullable()),
+            r#"{"anyOf":[{"type":"string","enum":["a","b"]},{"type":"null"}]}"#
+        );
+        assert_eq!(
+            emitted(string_enum(&["a", "b"]).default(json!("a"))),
+            r#"{"default":"a","type":"string","enum":["a","b"]}"#
+        );
+        assert_eq!(
+            emitted(string().nullable().optional().describe("d")),
+            r#"{"description":"d","type":["string","null"]}"#
+        );
+        assert_eq!(
+            emitted(record().nullable().optional().describe("d")),
+            r#"{"description":"d","anyOf":[{"type":"object","propertyNames":{"type":"string"},"additionalProperties":{}},{"type":"null"}]}"#
+        );
+        assert_eq!(emitted(unknown().describe("d")), r#"{"description":"d"}"#);
+    }
+
+    #[test]
+    fn orders_array_issues_like_zod() {
+        let docs = || object(vec![("docs", array(number()).min(2)), ("n", string())]);
+        let err = |s: S, v: Value| s.parse(Some(&v)).unwrap_err();
+        assert_eq!(
+            err(docs(), json!({"docs": ["x"], "n": 1})),
+            "Invalid input: expected number, received string at docs[0]\nToo small: expected array to have >=2 items at docs\nInvalid input: expected string, received number at n"
+        );
+        assert_eq!(
+            err(docs(), json!({"docs": [{}, 1, "y"]})),
+            "Invalid input: expected number, received object at docs[0]\nInvalid input: expected number, received string at docs[2]\nInvalid input: expected string, received undefined at n"
+        );
+        let capped = || array(number()).min(1).max(1);
+        assert_eq!(
+            err(capped(), json!(["x", "y", 3])),
+            "Too big: expected array to have <=1 items"
+        );
+        assert_eq!(
+            err(capped(), json!([])),
+            "Too small: expected array to have >=1 items"
+        );
+        assert_eq!(
+            err(array(object(vec![("a", string()), ("b", number())])).min(2), json!([{}])),
+            "Invalid input: expected string, received undefined at [0].a\nInvalid input: expected number, received undefined at [0].b\nToo small: expected array to have >=2 items"
         );
     }
 }
