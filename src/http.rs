@@ -725,16 +725,26 @@ pub async fn start_http_server(
 
 fn flush_on_shutdown(oauth: OAuth) {
     tokio::spawn(async move {
-        let mut term =
-            match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
-                Ok(s) => s,
-                Err(_) => return,
-            };
-        let signal = tokio::select! {
-            _ = term.recv() => 15,
-            _ = tokio::signal::ctrl_c() => 2,
-        };
+        let signal = shutdown_signal().await;
         oauth.flush();
         std::process::exit(128 + signal);
     });
+}
+
+#[cfg(unix)]
+async fn shutdown_signal() -> i32 {
+    use tokio::signal::unix::{signal, SignalKind};
+    let Ok(mut term) = signal(SignalKind::terminate()) else {
+        return std::future::pending().await;
+    };
+    tokio::select! {
+        _ = term.recv() => 15,
+        _ = tokio::signal::ctrl_c() => 2,
+    }
+}
+
+#[cfg(not(unix))]
+async fn shutdown_signal() -> i32 {
+    let _ = tokio::signal::ctrl_c().await;
+    2
 }

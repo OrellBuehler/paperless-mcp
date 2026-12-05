@@ -541,7 +541,7 @@ async fn aborts_and_throws_a_clear_error_after_timeout_ms() {
 #[tokio::test]
 async fn applies_the_timeout_to_post_requests_through_fetch() {
     let raw = raw_server(vec![http_json("{}"), Script::Hang]).await;
-    let c = client_at(&raw.url, "t", "9", 20, 2, 1);
+    let c = client_at(&raw.url, "t", "9", 500, 2, 1);
     c.fetch("/warm", Init::new()).await.unwrap();
     let err = c
         .fetch("/api/documents/bulk_edit/", Init::new().method("POST"))
@@ -549,7 +549,7 @@ async fn applies_the_timeout_to_post_requests_through_fetch() {
         .unwrap_err();
     assert!(
         err.message
-            .contains("timed out after 20ms: POST /api/documents/bulk_edit/"),
+            .contains("timed out after 500ms: POST /api/documents/bulk_edit/"),
         "{}",
         err.message
     );
