@@ -74,7 +74,6 @@ export const cases = [
         },
       ],
     ],
-    transports: ["stdio"],
   },
   {
     name: "removed documents are dropped from the index",
@@ -90,7 +89,6 @@ export const cases = [
       ["GET /api/documents/?page=1&page_size=100", [page(docs), page([docs[0]])]],
       ...Object.entries(detail),
     ],
-    transports: ["stdio"],
   },
   tool(
     "sync_embeddings",
@@ -101,7 +99,7 @@ export const cases = [
       ...detail,
       "POST /api/embed": { status: 500, text: "model not found" },
     },
-    { env, label: "embedding provider error", fresh: true, transports: ["stdio"] },
+    { env, label: "embedding provider error", fresh: true },
   ),
   tool(
     "sync_embeddings",
@@ -111,33 +109,33 @@ export const cases = [
       "GET /api/documents/?page=1&page_size=100": page(docs),
       "GET /api/documents/3/": { status: 500, text: "x" },
     },
-    { env, label: "detail fetch error", fresh: true, transports: ["stdio"] },
+    { env, label: "detail fetch error", fresh: true },
   ),
   tool(
     "sync_embeddings",
     {},
     { "GET /api/documents/?page=1&page_size=100": { status: 500, text: "x" } },
-    { env, label: "listing error", fresh: true, transports: ["stdio"] },
+    { env, label: "listing error", fresh: true },
   ),
   ...MALFORMED_LISTS.map(([label, reply]) =>
     tool(
       "sync_embeddings",
       {},
       { ...ollama, "GET /api/documents/?page=1&page_size=100": reply },
-      { env, label: `malformed list: ${label}`, fresh: true, transports: ["stdio"] },
+      { env, label: `malformed list: ${label}`, fresh: true },
     ),
   ),
   tool(
     "semantic_search",
     { query: "anything" },
     { "POST /api/embed": { status: 500, text: "down" } },
-    { env, label: "provider error", fresh: true, transports: ["stdio"] },
+    { env, label: "provider error", fresh: true },
   ),
   tool(
     "semantic_search",
     { query: "anything" },
     { "POST /api/embed": J({ embeddings: [[1, 2]] }) },
-    { env, label: "wrong dimension", fresh: true, transports: ["stdio"] },
+    { env, label: "wrong dimension", fresh: true },
   ),
   tool(
     "semantic_search",
@@ -147,21 +145,15 @@ export const cases = [
       env: { ...env, EMBEDDING_TIMEOUT_MS: "100" },
       label: "provider timeout",
       fresh: true,
-      transports: ["stdio"],
     },
   ),
   tool(
     "semantic_search",
     { query: "anything" },
     { ...ollama },
-    { env, label: "empty index", fresh: true, transports: ["stdio"] },
+    { env, label: "empty index", fresh: true },
   ),
-  tool(
-    "sync_embeddings",
-    { force: "yes" },
-    {},
-    { env, label: "validation", transports: ["stdio"] },
-  ),
+  tool("sync_embeddings", { force: "yes" }, {}, { env, label: "validation" }),
 ];
 
 export const unused = [search];

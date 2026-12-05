@@ -15,6 +15,10 @@ fn non_empty(suggestions: &Value, key: &str) -> Result<bool> {
     Ok(match nullish(suggestions, key)? {
         Some(Value::Array(a)) => !a.is_empty(),
         Some(Value::String(t)) => !t.is_empty(),
+        Some(Value::Object(o)) => o
+            .get("length")
+            .and_then(Value::as_f64)
+            .is_some_and(|n| n > 0.0),
         _ => false,
     })
 }
@@ -83,21 +87,24 @@ pub fn register(r: &mut Registry) {
                 }
             }
             if wants("apply_tags") && non_empty(&suggestions, "tags")? {
-                let current = match &doc {
-                    Value::Null => {
-                        return Err(Error::named(
-                            "TypeError",
-                            "Cannot read properties of null (reading 'tags')",
-                        ))
-                    }
-                    other => other.get("tags").and_then(Value::as_array),
+                if doc.is_null() {
+                    return Err(Error::null_read("tags"));
                 }
-                .ok_or_else(|| Error::named("TypeError", "doc.tags is not iterable"))?;
+                let current: Vec<Value> = match doc.get("tags") {
+                    Some(Value::Array(a)) => a.clone(),
+                    Some(Value::String(t)) => t.chars().map(|c| json!(c.to_string())).collect(),
+                    _ => return Err(Error::named("TypeError", "doc.tags is not iterable")),
+                };
                 let mut merged: Vec<Value> = Vec::new();
                 let extra: Vec<Value> = match &suggestions["tags"] {
                     Value::Array(a) => a.clone(),
                     Value::String(t) => t.chars().map(|c| json!(c.to_string())).collect(),
-                    _ => Vec::new(),
+                    _ => {
+                        return Err(Error::named(
+                            "TypeError",
+                            "suggestions.tags is not iterable",
+                        ))
+                    }
                 };
                 for tag in current.iter().chain(extra.iter()) {
                     if !merged.iter().any(|m| same_value(m, tag)) {
@@ -135,19 +142,25 @@ pub fn register(r: &mut Registry) {
             if data.is_null() {
                 return Err(Error::null_read("results"));
             }
-            let docs = data
-                .get("results")
-                .and_then(Value::as_array)
-                .ok_or_else(|| Error::named("TypeError", "data.results is not iterable"))?;
+            let docs: Vec<Value> = match data.get("results") {
+                Some(Value::Array(items)) => items.clone(),
+                Some(Value::String(text)) => text.chars().map(|c| json!(c.to_string())).collect(),
+                _ => return Err(Error::named("TypeError", "data.results is not iterable")),
+            };
             let mut proposals: Vec<Value> = Vec::new();
-            for doc in docs {
-                let id = doc.get("id").cloned().unwrap_or(Value::Null);
+            for doc in &docs {
+                if doc.is_null() {
+                    return Err(Error::null_read("id"));
+                }
+                let id = doc.get("id").cloned();
                 let path = format!("/api/documents/{}/suggestions/", js::display(doc.get("id")));
                 let suggestions = match ctx.client.get(&path).await {
                     Ok(s) => s,
                     Err(e) => {
                         let mut m = Map::new();
-                        m.insert("id".into(), id);
+                        if let Some(id) = &id {
+                            m.insert("id".into(), id.clone());
+                        }
                         if let Some(t) = doc.get("title") {
                             m.insert("title".into(), t.clone());
                         }
@@ -158,7 +171,9 @@ pub fn register(r: &mut Registry) {
                 };
                 let outcome = (|| -> Result<Value> {
                     let mut m = Map::new();
-                    m.insert("id".into(), id.clone());
+                    if let Some(id) = &id {
+                        m.insert("id".into(), id.clone());
+                    }
                     if let Some(t) = doc.get("title") {
                         m.insert("title".into(), t.clone());
                     }
@@ -188,7 +203,9 @@ pub fn register(r: &mut Registry) {
                     Ok(v) => v,
                     Err(e) => {
                         let mut m = Map::new();
-                        m.insert("id".into(), id);
+                        if let Some(id) = &id {
+                            m.insert("id".into(), id.clone());
+                        }
                         if let Some(t) = doc.get("title") {
                             m.insert("title".into(), t.clone());
                         }

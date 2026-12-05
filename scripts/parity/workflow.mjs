@@ -67,6 +67,43 @@ export const cases = [
   classify({ id: 7 }, J({ correspondents: [3], dates: [] }), { label: "partial suggestions" }),
   classify({ id: 7 }, J({ tags: [1, 2, 2, 3] }), { label: "tags are merged without duplicates" }),
   classify({ id: 7 }, J({ tags: [2.0, 1.5] }), { label: "numeric tags compare by value" }),
+  ...[
+    ["string", "ab"],
+    ["number", 5],
+    ["object", { a: 1 }],
+    ["boolean", true],
+    ["null", null],
+    ["empty string", ""],
+  ].map(([label, tags]) =>
+    tool(
+      "auto_classify_document",
+      { id: 7 },
+      {
+        [`GET ${base}/suggestions/`]: J({ tags: [9] }),
+        [`GET ${base}/`]: J(doc(7, { tags })),
+        [`PATCH ${base}/`]: J({ id: 7 }),
+      },
+      { unordered: true, label: `document tags are a ${label}` },
+    ),
+  ),
+  ...[
+    ["string", "ab"],
+    ["object with a length", { length: 1 }],
+    ["object", { a: 1 }],
+    ["boolean", true],
+    ["number", 3],
+  ].map(([label, tags]) =>
+    tool(
+      "auto_classify_document",
+      { id: 7 },
+      {
+        [`GET ${base}/suggestions/`]: J({ tags }),
+        [`GET ${base}/`]: J(doc(7, { tags: [1] })),
+        [`PATCH ${base}/`]: J({ id: 7 }),
+      },
+      { unordered: true, label: `suggested tags are a ${label}` },
+    ),
+  ),
   classify({ id: 7 }, J({ correspondents: "abc", tags: 5 }), { label: "odd suggestion types" }),
   classify({ id: 7 }, J({ correspondents: null, tags: null }), { label: "null suggestion lists" }),
   classify({ id: 7 }, J(null), { label: "null suggestions" }),
@@ -224,6 +261,37 @@ export const cases = [
     { label: "no count in the reply" },
   ),
   tool("process_inbox", {}, { [inbox(20)]: J({ count: 1 }) }, { label: "no results in the reply" }),
+  ...MALFORMED_LISTS.map(([label, reply]) =>
+    tool("process_inbox", {}, { [inbox(20)]: reply }, { label: `malformed list: ${label}` }),
+  ),
+  tool(
+    "process_inbox",
+    {},
+    {
+      [inbox(20)]: J({ count: 2, results: "ab" }),
+      "GET /api/documents/undefined/suggestions/": J(suggestions),
+    },
+    { label: "results is a string" },
+  ),
+  ...[
+    ["null", null],
+    ["number", 5],
+    ["string", "s"],
+    ["boolean", true],
+    ["array", [1]],
+  ].map(([label, element]) =>
+    tool(
+      "process_inbox",
+      {},
+      {
+        [inbox(20)]: J({ count: 2, results: [doc(1), element] }),
+        "GET /api/documents/1/suggestions/": J(suggestions),
+        "GET /api/documents/undefined/suggestions/": J(suggestions),
+      },
+      { label: `result element is ${label}` },
+    ),
+  ),
+
   tool("process_inbox", {}, { [inbox(20)]: J([]) }, { label: "array reply" }),
   tool("process_inbox", {}, { [inbox(20)]: J(null) }, { label: "null reply" }),
   tool(

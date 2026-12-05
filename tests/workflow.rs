@@ -261,3 +261,85 @@ async fn auto_classify_document_reports_when_there_is_nothing_to_apply() {
     );
     assert!(env.requests().await.iter().all(|r| r.method == "GET"));
 }
+
+#[tokio::test]
+async fn process_inbox_walks_a_string_results_value_character_by_character() {
+    let env = Env::new().await;
+    env.mock_json(
+        "GET",
+        "/api/documents/",
+        200,
+        json!({"count": 2, "results": "ab"}),
+    )
+    .await;
+    env.mock_json(
+        "GET",
+        "/api/documents/undefined/suggestions/",
+        200,
+        json!({"tags": [1]}),
+    )
+    .await;
+    let res = env.call("process_inbox", json!({})).await;
+    assert!(!res.is_error, "{}", res.text);
+    let out = parse(&res.text);
+    assert_eq!(out["processed"], json!(2));
+    assert_eq!(out["proposals"][0]["current"], json!({}));
+    assert_eq!(out["proposals"][0].get("id"), None);
+}
+
+#[tokio::test]
+async fn process_inbox_fails_on_a_null_result_element() {
+    let env = Env::new().await;
+    env.mock_json(
+        "GET",
+        "/api/documents/",
+        200,
+        json!({"count": 1, "results": [null]}),
+    )
+    .await;
+    let res = env.call("process_inbox", json!({})).await;
+    assert!(res.is_error);
+    assert_eq!(
+        res.text,
+        "TypeError: Cannot read properties of null (reading 'id')"
+    );
+}
+
+#[tokio::test]
+async fn auto_classify_document_spreads_string_tags_and_rejects_other_non_arrays() {
+    for (tags, expected) in [
+        (json!("ab"), Ok(json!(["a", "b", 9]))),
+        (json!(5), Err("TypeError: doc.tags is not iterable")),
+        (json!(null), Err("TypeError: doc.tags is not iterable")),
+        (json!({"a": 1}), Err("TypeError: doc.tags is not iterable")),
+    ] {
+        let env = Env::new().await;
+        env.mock_json(
+            "GET",
+            "/api/documents/7/suggestions/",
+            200,
+            json!({"tags": [9]}),
+        )
+        .await;
+        env.mock_json(
+            "GET",
+            "/api/documents/7/",
+            200,
+            json!({"id": 7, "tags": tags}),
+        )
+        .await;
+        env.mock_json("PATCH", "/api/documents/7/", 200, json!({"id": 7}))
+            .await;
+        let res = env.call("auto_classify_document", json!({"id": 7})).await;
+        match expected {
+            Ok(merged) => {
+                assert!(!res.is_error, "{}", res.text);
+                assert_eq!(parse(&res.text)["applied"]["tags"], merged);
+            }
+            Err(text) => {
+                assert!(res.is_error);
+                assert_eq!(res.text, text);
+            }
+        }
+    }
+}

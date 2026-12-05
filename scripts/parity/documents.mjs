@@ -785,7 +785,6 @@ export const cases = [
   tool("find_document_pages", { id: 7, query: "total" }, download(7, pdf(invoice)), {
     label: "read-only mode",
     env: { PAPERLESS_READ_ONLY: "true" },
-    transports: ["stdio"],
   }),
   tool(
     "get_selection_data",
