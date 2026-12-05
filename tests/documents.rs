@@ -1,42 +1,14 @@
 mod common;
 
 use base64::{engine::general_purpose::STANDARD, Engine};
-use common::Env;
+use common::{build, mock_bytes, parse, Env};
 use paperless_mcp::pdf;
 use paperless_mcp::registry::Item;
-use serde_json::{json, Value};
+use serde_json::json;
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, ResponseTemplate};
 
 const BYTES: [u8; 7] = [0x52, 0x49, 0x46, 0x46, 0x01, 0x02, 0x03];
-
-fn parse(text: &str) -> Value {
-    serde_json::from_str(text).expect("json output")
-}
-
-fn build(objs: &[(u32, Vec<u8>)]) -> Vec<u8> {
-    let mut out = b"%PDF-1.4\n".to_vec();
-    let mut offsets = Vec::new();
-    for (n, body) in objs {
-        offsets.push(out.len());
-        out.extend(format!("{n} 0 obj\n").as_bytes());
-        out.extend(body);
-        out.extend(b"\nendobj\n");
-    }
-    let xref = out.len();
-    out.extend(format!("xref\n0 {}\n0000000000 65535 f \n", objs.len() + 1).as_bytes());
-    for o in offsets {
-        out.extend(format!("{o:010} 00000 n \n").as_bytes());
-    }
-    out.extend(
-        format!(
-            "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n",
-            objs.len() + 1
-        )
-        .as_bytes(),
-    );
-    out
-}
 
 fn make_pdf(texts: &[&str]) -> Vec<u8> {
     let n = texts.len() as u32;
@@ -85,18 +57,6 @@ fn texts_of(bytes: &[u8]) -> Vec<String> {
         .iter()
         .map(|t| t.split_whitespace().collect::<Vec<_>>().join(" "))
         .collect()
-}
-
-async fn mock_bytes(env: &Env, route: &str, content_type: Option<&str>, body: Vec<u8>) {
-    let mut template = ResponseTemplate::new(200).set_body_bytes(body);
-    if let Some(ct) = content_type {
-        template = template.insert_header("content-type", ct);
-    }
-    Mock::given(method("GET"))
-        .and(path(route))
-        .respond_with(template)
-        .mount(&env.server)
-        .await;
 }
 
 async fn mock_pdf(env: &Env, route: &str, bytes: Vec<u8>) {

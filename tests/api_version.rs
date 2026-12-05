@@ -1,12 +1,11 @@
 mod common;
 
-use common::Env;
+use common::{mock_any, mock_once, Env};
 use paperless_mcp::paperless::client::{ClientOptions, Http, Init, PaperlessClient};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::sync::Arc;
-use wiremock::matchers::any;
-use wiremock::{Mock, ResponseTemplate};
+use wiremock::ResponseTemplate;
 
 fn unpinned_client(env: &Env, version: &str) -> PaperlessClient {
     PaperlessClient::new(
@@ -20,21 +19,6 @@ fn unpinned_client(env: &Env, version: &str) -> PaperlessClient {
         },
         Arc::new(Http::default()),
     )
-}
-
-async fn mock_any(env: &Env, template: ResponseTemplate) {
-    Mock::given(any())
-        .respond_with(template)
-        .mount(&env.server)
-        .await;
-}
-
-async fn mock_once(env: &Env, template: ResponseTemplate) {
-    Mock::given(any())
-        .respond_with(template)
-        .up_to_n_times(1)
-        .mount(&env.server)
-        .await;
 }
 
 fn with_version(version: &'static str) -> ResponseTemplate {

@@ -1,13 +1,9 @@
 mod common;
 
-use common::Env;
-use serde_json::{json, Value};
+use common::{parse, Env};
+use serde_json::json;
 use wiremock::matchers::{method, path, query_param};
 use wiremock::{Mock, ResponseTemplate};
-
-fn parse(text: &str) -> Value {
-    serde_json::from_str(text).expect("json output")
-}
 
 #[tokio::test]
 async fn bulk_tag_by_content_tags_matches_across_all_pages() {

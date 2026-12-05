@@ -1,34 +1,16 @@
 mod common;
 
 use base64::{engine::general_purpose::STANDARD, Engine};
-use common::Env;
+use common::{mock_bytes, parse, Env};
 use paperless_mcp::registry::Item;
-use serde_json::{json, Value};
+use serde_json::json;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
-use wiremock::matchers::{method, path};
-use wiremock::{Mock, ResponseTemplate};
 
 const BYTES: [u8; 7] = [0x52, 0x49, 0x46, 0x46, 0x01, 0x02, 0x03];
 
 fn b64(data: &[u8]) -> String {
     STANDARD.encode(data)
-}
-
-fn parse(text: &str) -> Value {
-    serde_json::from_str(text).expect("json output")
-}
-
-async fn mock_bytes(env: &Env, route: &str, content_type: Option<&str>, body: Vec<u8>) {
-    let mut template = ResponseTemplate::new(200).set_body_bytes(body);
-    if let Some(ct) = content_type {
-        template = template.insert_header("content-type", ct);
-    }
-    Mock::given(method("GET"))
-        .and(path(route))
-        .respond_with(template)
-        .mount(&env.server)
-        .await;
 }
 
 async fn oversized_declared_length(content_type: &str, declared: usize) -> Env {

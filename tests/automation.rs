@@ -1,11 +1,7 @@
 mod common;
 
-use common::Env;
-use serde_json::{json, Value};
-
-fn parse(text: &str) -> Value {
-    serde_json::from_str(text).expect("json output")
-}
+use common::{parse, Env};
+use serde_json::json;
 
 #[tokio::test]
 async fn registers_all_workflow_tools() {

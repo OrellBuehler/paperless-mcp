@@ -152,3 +152,67 @@ impl Request {
 pub fn page(results: Vec<Value>) -> Value {
     serde_json::json!({"count": results.len(), "next": null, "previous": null, "results": results})
 }
+
+pub fn parse(text: &str) -> Value {
+    serde_json::from_str(text).expect("json output")
+}
+
+pub async fn mock_any(env: &Env, template: ResponseTemplate) {
+    Mock::given(wiremock::matchers::any())
+        .respond_with(template)
+        .mount(&env.server)
+        .await;
+}
+
+pub async fn mock_once(env: &Env, template: ResponseTemplate) {
+    Mock::given(wiremock::matchers::any())
+        .respond_with(template)
+        .up_to_n_times(1)
+        .mount(&env.server)
+        .await;
+}
+
+pub async fn mock_bytes(env: &Env, route: &str, content_type: Option<&str>, body: Vec<u8>) {
+    let mut template = ResponseTemplate::new(200).set_body_bytes(body);
+    if let Some(ct) = content_type {
+        template = template.insert_header("content-type", ct);
+    }
+    Mock::given(method("GET"))
+        .and(path(route))
+        .respond_with(template)
+        .mount(&env.server)
+        .await;
+}
+
+pub fn build(objs: &[(u32, Vec<u8>)]) -> Vec<u8> {
+    let mut out = b"%PDF-1.4\n".to_vec();
+    let mut offsets = Vec::new();
+    for (n, body) in objs {
+        offsets.push(out.len());
+        out.extend(format!("{n} 0 obj\n").as_bytes());
+        out.extend(body);
+        out.extend(b"\nendobj\n");
+    }
+    let xref = out.len();
+    out.extend(format!("xref\n0 {}\n0000000000 65535 f \n", objs.len() + 1).as_bytes());
+    for o in offsets {
+        out.extend(format!("{o:010} 00000 n \n").as_bytes());
+    }
+    out.extend(
+        format!(
+            "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n",
+            objs.len() + 1
+        )
+        .as_bytes(),
+    );
+    out
+}
+
+pub fn stream(text: &str) -> Vec<u8> {
+    let content = format!("BT /F1 18 Tf 72 700 Td ({text}) Tj ET");
+    format!(
+        "<< /Length {} >>\nstream\n{content}\nendstream",
+        content.len()
+    )
+    .into_bytes()
+}

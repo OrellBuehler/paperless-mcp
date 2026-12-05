@@ -1,6 +1,6 @@
 mod common;
 
-use common::Env;
+use common::{mock_any, mock_once, Env};
 use paperless_mcp::paperless::client::{ClientOptions, Form, Http, Init, PaperlessClient};
 use serde_json::{json, Value};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -55,21 +55,6 @@ fn with_options(
 
 fn header<'a>(req: &'a common::Request, name: &str) -> Option<&'a str> {
     req.headers.get(name).map(String::as_str)
-}
-
-async fn mock_any(env: &Env, template: ResponseTemplate) {
-    Mock::given(wiremock::matchers::any())
-        .respond_with(template)
-        .mount(&env.server)
-        .await;
-}
-
-async fn mock_once(env: &Env, template: ResponseTemplate) {
-    Mock::given(wiremock::matchers::any())
-        .respond_with(template)
-        .up_to_n_times(1)
-        .mount(&env.server)
-        .await;
 }
 
 fn slow() -> ResponseTemplate {

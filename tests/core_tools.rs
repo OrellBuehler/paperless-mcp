@@ -1,13 +1,9 @@
 mod common;
 
-use common::{page, Env};
+use common::{page, parse, Env};
 use serde_json::{json, Value};
 use wiremock::matchers::{method, path, query_param};
 use wiremock::{Mock, ResponseTemplate};
-
-fn parse(text: &str) -> Value {
-    serde_json::from_str(text).expect("json output")
-}
 
 fn empty_page() -> Value {
     json!({"count": 0, "next": null, "previous": null, "results": []})

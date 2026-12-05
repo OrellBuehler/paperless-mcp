@@ -1,37 +1,7 @@
+mod common;
+
+use common::{build, stream};
 use paperless_mcp::pdf;
-
-fn build(objs: &[(u32, Vec<u8>)]) -> Vec<u8> {
-    let mut out = b"%PDF-1.4\n".to_vec();
-    let mut offsets = Vec::new();
-    for (n, body) in objs {
-        offsets.push(out.len());
-        out.extend(format!("{n} 0 obj\n").as_bytes());
-        out.extend(body);
-        out.extend(b"\nendobj\n");
-    }
-    let xref = out.len();
-    out.extend(format!("xref\n0 {}\n0000000000 65535 f \n", objs.len() + 1).as_bytes());
-    for o in offsets {
-        out.extend(format!("{o:010} 00000 n \n").as_bytes());
-    }
-    out.extend(
-        format!(
-            "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n",
-            objs.len() + 1
-        )
-        .as_bytes(),
-    );
-    out
-}
-
-fn stream(text: &str) -> Vec<u8> {
-    let content = format!("BT /F1 18 Tf 72 700 Td ({text}) Tj ET");
-    format!(
-        "<< /Length {} >>\nstream\n{content}\nendstream",
-        content.len()
-    )
-    .into_bytes()
-}
 
 fn flat(words: &[&str]) -> Vec<u8> {
     let n = words.len() as u32;

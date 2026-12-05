@@ -1,11 +1,7 @@
 mod common;
 
-use common::{page, Env};
-use serde_json::{json, Value};
-
-fn parse(text: &str) -> Value {
-    serde_json::from_str(text).expect("json output")
-}
+use common::{page, parse, Env};
+use serde_json::json;
 
 #[tokio::test]
 async fn registers_every_mail_tool() {
