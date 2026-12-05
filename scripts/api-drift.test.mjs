@@ -1,4 +1,5 @@
-import { describe, it, expect, afterEach } from "vitest";
+import { describe, it, afterEach } from "node:test";
+import assert from "node:assert/strict";
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -9,9 +10,10 @@ const dirs = [];
 function source(code) {
   const dir = mkdtempSync(join(tmpdir(), "api-drift-"));
   dirs.push(dir);
-  mkdirSync(join(dir, "__tests__"));
-  writeFileSync(join(dir, "tools.ts"), code);
-  writeFileSync(join(dir, "__tests__", "x.test.ts"), 'client.fetch("/api/ignored/");');
+  mkdirSync(join(dir, "tests"));
+  writeFileSync(join(dir, "tools.rs"), code);
+  writeFileSync(join(dir, "tests", "x.rs"), 'client.get("/api/ignored/");');
+  writeFileSync(join(dir, "old.ts"), 'client.fetch("/api/ignored/");');
   return extractCalls(dir).map((c) => `${c.method} ${c.path}`);
 }
 
@@ -40,50 +42,75 @@ afterEach(() => {
 
 describe("extractCalls", () => {
   it("reads method and path from client calls", () => {
-    expect(
+    assert.deepEqual(
       source(`
-        client.fetch("/api/status/");
-        client.fetch(\`/api/tags/\${buildQS(params)}\`);
-        client.fetch(\`/api/documents/\${id}/notes/\`, { method: "POST", body: "{}" });
-        client.fetch(\`/api/documents/\${id}/versions/\${version_id}/\`, { method: "DELETE" });
-        client.upload("/api/documents/post_document/", form);
-        client.download(\`/api/documents/\${id}/download/\${buildQS({ original })}\`);
-        client.fetch("/api/x/", { method: replace ? "PUT" : "PATCH" });
-        client.fetch("/api/y/?full_perms=true");
+        ctx.client.get("/api/status/").await?;
+        ctx.client.get(&format!("/api/tags/{}", build_qs(a.map()))).await?;
+        ctx.client
+            .post(&format!("/api/documents/{}/notes/", a.num_str("id")), &body)
+            .await?;
+        ctx.client.delete(&format!("/api/documents/{}/versions/{}/", id, version_id)).await?;
+        ctx.client.upload("/api/documents/post_document/", form, "POST").await?;
+        ctx.client
+            .download(
+                &format!("/api/documents/{}/download/{qs}", a.num_str("id")),
+                Init::new(),
+            )
+            .await?;
+        ctx.client.fetch("/api/x/", Init::new().method(if replace { "PUT" } else { "PATCH" })).await?;
+        ctx.client.fetch_all_pages("/api/y/?full_perms=true").await?;
+        // client.get("/api/commented/");
       `),
-    ).toEqual([
-      "GET /api/status/",
-      "GET /api/tags/",
-      "POST /api/documents/{}/notes/",
-      "DELETE /api/documents/{}/versions/{}/",
-      "POST /api/documents/post_document/",
-      "GET /api/documents/{}/download/",
-      "PUT /api/x/",
-      "PATCH /api/x/",
-      "GET /api/y/",
-    ]);
+      [
+        "GET /api/status/",
+        "GET /api/tags/",
+        "POST /api/documents/{}/notes/",
+        "DELETE /api/documents/{}/versions/{}/",
+        "POST /api/documents/post_document/",
+        "GET /api/documents/{}/download/",
+        "PUT /api/x/",
+        "PATCH /api/x/",
+        "GET /api/y/",
+      ],
+    );
+  });
+
+  it("follows a path bound to a variable and an init bound to one", () => {
+    assert.deepEqual(
+      source(`
+        let path = format!("/api/documents/{id}/");
+        let doc = client.get(&path).await?;
+        let init = Init::new().method("POST").json(&body);
+        client.fetch("/api/saved_views/", init).await?;
+      `),
+      ["GET /api/documents/{}/", "POST /api/saved_views/"],
+    );
   });
 
   it("falls back to any method when it cannot tell", () => {
-    expect(
+    assert.deepEqual(
       source(`
-        const lists = { tags: "/api/tags/" };
-        client.fetch("/api/a/", init);
-        client.fetch("/api/b/", { ...init });
+        const LISTS: &[&str] = &["/api/tags/"];
+        client.fetch("/api/a/", init).await?;
+        client.fetch("/api/b/", Init::new().method(verb)).await?;
       `),
-    ).toEqual(["ANY /api/tags/", "ANY /api/a/", "ANY /api/b/"]);
+      ["ANY /api/tags/", "ANY /api/a/", "ANY /api/b/"],
+    );
   });
 
-  it("ignores other hosts' paths and test files", () => {
-    expect(source("fetch(`${base}/api/embed`); const s = 'api/tags/';")).toEqual([]);
+  it("ignores other hosts' paths, raw-string noise and test files", () => {
+    assert.deepEqual(
+      source(`let u = format!("{}/api/embed", base); let s = "api/tags/"; let r = r#"x"#;`),
+      [],
+    );
   });
 });
 
 describe("compare", () => {
   const calls = [
-    { method: "GET", path: "/api/tags/", where: "a.ts:1" },
-    { method: "POST", path: "/api/documents/{}/notes/", where: "a.ts:2" },
-    { method: "ANY", path: "/api/status/", where: "a.ts:3" },
+    { method: "GET", path: "/api/tags/", where: "a.rs:1" },
+    { method: "POST", path: "/api/documents/{}/notes/", where: "a.rs:2" },
+    { method: "ANY", path: "/api/status/", where: "a.rs:3" },
   ];
   const notes = { post: { responses: {} } };
   const status = { get: { responses: {} } };
@@ -100,8 +127,8 @@ describe("compare", () => {
 
   it("reports nothing for identical specs", () => {
     const report = compare({ calls, baseline, latest: baseline });
-    expect(summarize(report)).toEqual({ breaking: false, drift: false });
-    expect(render(report)).toContain("no drift");
+    assert.deepEqual(summarize(report), { breaking: false, drift: false });
+    assert.ok(render(report).includes("no drift"));
   });
 
   it("flags called endpoints that disappeared as breaking", () => {
@@ -111,11 +138,11 @@ describe("compare", () => {
       "/api/old/": status,
     });
     const report = compare({ calls, baseline, latest });
-    expect(report.missing).toEqual([
-      { key: "POST /api/documents/{}/notes/", where: ["a.ts:2"] },
-      { key: "ANY /api/status/", where: ["a.ts:3"] },
+    assert.deepEqual(report.missing, [
+      { key: "POST /api/documents/{}/notes/", where: ["a.rs:2"] },
+      { key: "ANY /api/status/", where: ["a.rs:3"] },
     ]);
-    expect(summarize(report).breaking).toBe(true);
+    assert.equal(summarize(report).breaking, true);
   });
 
   it("matches paths regardless of parameter names", () => {
@@ -125,7 +152,7 @@ describe("compare", () => {
       "/api/documents/{pk}/notes/": notes,
     });
     delete latest.paths["/api/documents/{id}/notes/"];
-    expect(summarize(compare({ calls, baseline, latest }))).toEqual({
+    assert.deepEqual(summarize(compare({ calls, baseline, latest })), {
       breaking: false,
       drift: false,
     });
@@ -144,8 +171,8 @@ describe("compare", () => {
       "/api/old/": tagList(changed),
     });
     const report = compare({ calls, baseline, latest });
-    expect(report.versionChange).toEqual({ before: 9, after: 10 });
-    expect(report.changed).toEqual([
+    assert.deepEqual(report.versionChange, { before: 9, after: 10 });
+    assert.deepEqual(report.changed, [
       {
         key: "GET /api/tags/",
         sections: {
@@ -157,11 +184,11 @@ describe("compare", () => {
         },
       },
     ]);
-    expect(report.added).toEqual([{ key: "GET /api/new/", used: false }]);
-    expect(summarize(report)).toEqual({ breaking: false, drift: true });
+    assert.deepEqual(report.added, [{ key: "GET /api/new/", used: false }]);
+    assert.deepEqual(summarize(report), { breaking: false, drift: true });
     const text = render(report, { label: "dev" });
-    expect(text).toContain("New endpoints without a tool");
-    expect(text).toContain("params removed: `query name: string`");
+    assert.ok(text.includes("New endpoints without a tool"));
+    assert.ok(text.includes("params removed: `query name: string`"));
   });
 
   it("lists removed endpoints and resolves refs without looping", () => {
@@ -182,29 +209,29 @@ describe("compare", () => {
       baseline: { ...looped({}), paths: { ...looped({}).paths, "/api/old/": status } },
       latest: looped({ icon: { type: "string" } }),
     });
-    expect(report.removed).toEqual(["GET /api/old/"]);
-    expect(report.changed[0].sections.response.added).toContain("results[].icon: string");
+    assert.deepEqual(report.removed, ["GET /api/old/"]);
+    assert.ok(report.changed[0].sections.response.added.includes("results[].icon: string"));
   });
 
   it("checks calls against the baseline when no latest spec is given", () => {
     const report = compare({
-      calls: [...calls, { method: "GET", path: "/api/nope/", where: "a.ts:9" }],
+      calls: [...calls, { method: "GET", path: "/api/nope/", where: "a.rs:9" }],
       baseline,
     });
-    expect(report.missing).toEqual([{ key: "GET /api/nope/", where: ["a.ts:9"] }]);
+    assert.deepEqual(report.missing, [{ key: "GET /api/nope/", where: ["a.rs:9"] }]);
   });
 });
 
 describe("committed spec", () => {
   it("has every endpoint the tools call", () => {
     const baseline = loadSpec(new URL("../paperless-openapi.yaml", import.meta.url));
-    expect(compare({ calls: extractCalls(), baseline }).missing).toEqual([]);
+    assert.deepEqual(compare({ calls: extractCalls(), baseline }).missing, []);
   });
 });
 
 describe("apiVersion", () => {
   it("reads the version in parentheses", () => {
-    expect(apiVersion(spec("6.0.0 (9)", {}))).toBe(9);
-    expect(apiVersion(spec("6.0.0", {}))).toBeUndefined();
+    assert.equal(apiVersion(spec("6.0.0 (9)", {})), 9);
+    assert.equal(apiVersion(spec("6.0.0", {})), undefined);
   });
 });
