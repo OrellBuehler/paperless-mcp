@@ -6,12 +6,12 @@
     <title>paperless-mcp</title>
     <meta
       name="description"
-      content="Connect AI agents to Paperless-ngx. An MCP server with 120+ tools for searching, uploading, tagging and organizing documents, plus optional semantic search."
+      content="Connect AI agents to Paperless-ngx. An MCP server with 126 tools for searching, uploading, tagging and organizing documents, plus optional semantic search."
     />
     <meta property="og:title" content="paperless-mcp" />
     <meta
       property="og:description"
-      content="Connect AI agents to Paperless-ngx: 120+ MCP tools, semantic search, multi-user HTTP and OAuth."
+      content="Connect AI agents to Paperless-ngx: 126 MCP tools, semantic search, multi-user HTTP and OAuth."
     />
     <meta property="og:type" content="website" />
     <link
@@ -451,6 +451,7 @@
           <a href="#features">Features</a>
           <a href="#tools">Tools</a>
           <a href="#deploy">Deploy</a>
+          <a href="#downloads">Downloads</a>
           <a href="https://github.com/OrellBuehler/paperless-mcp">GitHub</a>
         </nav>
       </div>
@@ -480,7 +481,7 @@
         </div>
 
         <div class="stats">
-          <div><strong>120+</strong><span>tools covering the REST API</span></div>
+          <div><strong>126</strong><span>tools covering the REST API</span></div>
           <div><strong>2.x &amp; 3.x</strong><span>Paperless-ngx, API version pinned</span></div>
           <div><strong>stdio + HTTP</strong><span>single- or multi-user</span></div>
           <div><strong>MIT</strong><span>open source, self-hosted</span></div>
@@ -918,7 +919,10 @@
                 <svg viewBox="0 0 24 24"><path d="M4 17l6-5-6-5M12 19h8" /></svg>
               </div>
               <h3>stdio, single user</h3>
-              <p>Your MCP client launches the server via <code>npx</code>. Nothing to host.</p>
+              <p>
+                Your MCP client launches the server via <code>npx</code> or a
+                <a href="#downloads">downloaded binary</a>. Nothing to host.
+              </p>
               <ul>
                 <li>Claude Code, Claude Desktop, any MCP client</li>
                 <li>Uses your Paperless API token</li>
@@ -963,6 +967,94 @@
     PAPERLESS_TOKEN: &lt;admin-token&gt;</code></pre>
             </div>
           </div>
+        </div>
+      </section>
+
+      <section id="downloads">
+        <div class="wrap">
+          <h2>Downloads</h2>
+          <p class="section-lead">
+            Prefer no Node? Download the binary for your system, check it against
+            <a
+              href="https://github.com/OrellBuehler/paperless-mcp/releases/latest/download/SHA256SUMS"
+              ><code>SHA256SUMS</code></a
+            >, make it executable (<code>chmod +x</code>) and register its path as the
+            <code>command</code> of your MCP client instead of <code>npx</code>.
+          </p>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>System</th>
+                  <th>File</th>
+                  <th>Notes</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>Linux x64</td>
+                  <td>
+                    <a
+                      href="https://github.com/OrellBuehler/paperless-mcp/releases/latest/download/paperless-mcp-linux-x64"
+                      ><code>paperless-mcp-linux-x64</code></a
+                    >
+                  </td>
+                  <td>static, runs on any distribution</td>
+                </tr>
+                <tr>
+                  <td>Linux arm64</td>
+                  <td>
+                    <a
+                      href="https://github.com/OrellBuehler/paperless-mcp/releases/latest/download/paperless-mcp-linux-arm64"
+                      ><code>paperless-mcp-linux-arm64</code></a
+                    >
+                  </td>
+                  <td>static, runs on any distribution</td>
+                </tr>
+                <tr>
+                  <td>macOS, Intel</td>
+                  <td>
+                    <a
+                      href="https://github.com/OrellBuehler/paperless-mcp/releases/latest/download/paperless-mcp-darwin-x64"
+                      ><code>paperless-mcp-darwin-x64</code></a
+                    >
+                  </td>
+                  <td>&nbsp;</td>
+                </tr>
+                <tr>
+                  <td>macOS, Apple silicon</td>
+                  <td>
+                    <a
+                      href="https://github.com/OrellBuehler/paperless-mcp/releases/latest/download/paperless-mcp-darwin-arm64"
+                      ><code>paperless-mcp-darwin-arm64</code></a
+                    >
+                  </td>
+                  <td>&nbsp;</td>
+                </tr>
+                <tr>
+                  <td>Windows x64</td>
+                  <td>
+                    <a
+                      href="https://github.com/OrellBuehler/paperless-mcp/releases/latest/download/paperless-mcp-win32-x64.exe"
+                      ><code>paperless-mcp-win32-x64.exe</code></a
+                    >
+                  </td>
+                  <td>&nbsp;</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="section-lead">
+            All files are attached to the
+            <a href="https://github.com/OrellBuehler/paperless-mcp/releases/latest"
+              >latest release</a
+            >. You can also use the
+            <a href="https://github.com/OrellBuehler/paperless-mcp/pkgs/container/paperless-mcp"
+              >Docker image</a
+            >
+            or build from source with
+            <code>cargo install --git https://github.com/OrellBuehler/paperless-mcp</code>.
+          </p>
         </div>
       </section>
 

@@ -3,11 +3,10 @@
 [![npm version](https://img.shields.io/npm/v/@orellbuehler/paperless-mcp)](https://www.npmjs.com/package/@orellbuehler/paperless-mcp)
 [![CI](https://github.com/OrellBuehler/paperless-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/OrellBuehler/paperless-mcp/actions/workflows/ci.yml)
 [![license](https://img.shields.io/npm/l/@orellbuehler/paperless-mcp)](LICENSE)
-[![node](https://img.shields.io/node/v/@orellbuehler/paperless-mcp)](package.json)
 
 **Website:** <https://orellbuehler.github.io/paperless-mcp/>
 
-Connect AI agents to [Paperless-ngx](https://docs.paperless-ngx.com/). This [Model Context Protocol](https://modelcontextprotocol.io/) server exposes the Paperless-ngx REST API as 120+ tools, so assistants like Claude can search, upload, tag, and organize your documents — with optional semantic search over your whole archive using local vector embeddings.
+Connect AI agents to [Paperless-ngx](https://docs.paperless-ngx.com/). This [Model Context Protocol](https://modelcontextprotocol.io/) server exposes the Paperless-ngx REST API as 126 tools, so assistants like Claude can search, upload, tag, and organize your documents — with optional semantic search over your whole archive using local vector embeddings.
 
 Works with any MCP client: Claude Code, Claude Desktop, [Ontheia](https://ontheia.ai), or your own agent.
 
@@ -33,12 +32,15 @@ Things you can ask once it's connected:
 >
 > "Find the document about the espresso machine warranty" _(semantic search — no keyword match needed)_
 
-## Quick start
+## Install
 
-The package is published as [`@orellbuehler/paperless-mcp`](https://www.npmjs.com/package/@orellbuehler/paperless-mcp) and runs directly with `npx` — no clone or build needed.
+Get your API token from Paperless-ngx first (Settings > Administration, or `POST /api/token/`). The server is a single native binary; every option below installs the same one.
 
-1. Get your API token from Paperless-ngx (Settings > Administration, or `POST /api/token/`)
-2. Register the server with your MCP client. With Claude Code:
+### npx
+
+The package is published as [`@orellbuehler/paperless-mcp`](https://www.npmjs.com/package/@orellbuehler/paperless-mcp) and runs directly with `npx`, no clone or build needed. It needs Node 18 or newer and bundles the prebuilt binaries for Linux (x64, arm64), macOS (x64, arm64) and Windows (x64) behind a small launcher.
+
+With Claude Code:
 
 ```bash
 claude mcp add paperless \
@@ -64,9 +66,86 @@ Or as JSON config (Claude Desktop and most other MCP clients use the same shape)
 }
 ```
 
-3. Restart your MCP client. The tools are available immediately.
+Restart your MCP client afterwards. The tools are available immediately. Pin a version (`@orellbuehler/paperless-mcp@1.10.0`) if a new release should only be picked up when you choose to update.
 
-Semantic search is off by default. To enable it, add `"EMBEDDINGS_ENABLED": "true"` (and `"OPENAI_API_KEY"` if using the OpenAI embedding provider), then run `sync_embeddings` once to index your documents. The `better-sqlite3` and `sqlite-vec` native modules are installed automatically as optional dependencies (this requires a build toolchain on your platform); the core document tools work without them.
+### Prebuilt binary
+
+Download the file for your system from the [latest GitHub Release](https://github.com/OrellBuehler/paperless-mcp/releases/latest):
+
+| System                         | File                          |
+| ------------------------------ | ----------------------------- |
+| Linux x64 (static, any distro) | `paperless-mcp-linux-x64`     |
+| Linux arm64 (static)           | `paperless-mcp-linux-arm64`   |
+| macOS, Intel                   | `paperless-mcp-darwin-x64`    |
+| macOS, Apple silicon           | `paperless-mcp-darwin-arm64`  |
+| Windows x64                    | `paperless-mcp-win32-x64.exe` |
+
+Check it against `SHA256SUMS` from the same release, and make it executable (not needed on Windows):
+
+```bash
+sha256sum --check --ignore-missing SHA256SUMS      # Linux
+grep paperless-mcp-darwin-arm64 SHA256SUMS | shasum -a 256 --check   # macOS
+chmod +x paperless-mcp-linux-x64
+```
+
+On Windows, compare `(Get-FileHash .\paperless-mcp-win32-x64.exe).Hash` with the matching line of `SHA256SUMS`. On macOS a browser download may carry a quarantine flag; remove it with `xattr -d com.apple.quarantine paperless-mcp-darwin-arm64`.
+
+Register the path of the binary instead of `npx`. The `--env` flags must come before the `--` separator:
+
+```bash
+claude mcp add paperless \
+  --env PAPERLESS_URL=https://your-paperless-instance.example.com \
+  --env PAPERLESS_TOKEN=your-api-token \
+  -- /path/to/paperless-mcp-linux-x64
+```
+
+```json
+{
+  "mcpServers": {
+    "paperless": {
+      "command": "/path/to/paperless-mcp-linux-x64",
+      "env": {
+        "PAPERLESS_URL": "https://your-paperless-instance.example.com",
+        "PAPERLESS_TOKEN": "your-api-token"
+      }
+    }
+  }
+}
+```
+
+Pointing `command` at the binary avoids the Node launcher process that `npx` keeps running next to it.
+
+### Docker
+
+A prebuilt image runs the HTTP transport as a sidecar next to your Paperless-ngx stack; see [Run as an HTTP sidecar (Docker)](#run-as-an-http-sidecar-docker).
+
+```bash
+docker pull ghcr.io/orellbuehler/paperless-mcp:latest
+```
+
+### From source
+
+Needs Rust 1.89 or newer and a C compiler (the bundled SQLite and sqlite-vec are compiled from C):
+
+```bash
+cargo install --git https://github.com/OrellBuehler/paperless-mcp
+```
+
+This puts `paperless-mcp` in `~/.cargo/bin`. On musl targets, set `CFLAGS_<target>="-Du_int8_t=uint8_t -Du_int16_t=uint16_t -Du_int64_t=uint64_t"` (for example `CFLAGS_x86_64_unknown_linux_musl`) when building outside a checkout, so sqlite-vec compiles; inside a checkout `.cargo/config.toml` does it.
+
+### Semantic search
+
+Semantic search is off by default. To enable it, add `"EMBEDDINGS_ENABLED": "true"` (and `"OPENAI_API_KEY"` if using the OpenAI embedding provider), then run `sync_embeddings` once to index your documents. SQLite and sqlite-vec are compiled into the binary, so nothing else needs installing; the core document tools work without it.
+
+## Upgrading from the TypeScript releases
+
+Version 1.10 is a Rust rewrite. Tool names, descriptions, input schemas, annotations, outputs, environment variables and the Docker image contract are unchanged. What you may notice:
+
+- **PDF text comes from a different extractor.** `find_document_pages` and the other tools that read PDF text locally now use a different library, so words in multi-column layouts are separated differently and text that lies outside the page box is included.
+- **Damaged PDFs are recovered more often.** Page extraction and editing now repair more broken files than before instead of failing.
+- **Batched JSON-RPC requests over HTTP are not supported.** A POST to `/mcp` carrying a JSON array of several requests is rejected; send one request per POST. The stdio transport was never affected.
+- **Node is only needed for `npx`.** Running the binary, the Docker image or a `cargo install` build needs no Node installation.
+- `tools/list` entries no longer carry the `execution` field the TypeScript SDK added to every tool.
 
 ## Available Tools
 
@@ -245,7 +324,7 @@ deployment) so other users on your network can connect:
 MCP_TRANSPORT=http PORT=3001 \
   PAPERLESS_URL=https://paperless.example.com \
   PAPERLESS_TOKEN=<admin-token> \
-  node dist/index.js
+  paperless-mcp
 ```
 
 Clients connect to `http://<host>:3001/mcp` and authenticate with **their own**
@@ -313,7 +392,7 @@ MCP_TRANSPORT=http \
   MCP_OAUTH_CLIENT_ID=<paperless-oidc-client-id> \
   MCP_OAUTH_CLIENT_SECRET=<paperless-oidc-client-secret> \
   MCP_OAUTH_PAPERLESS_PROVIDER=authentik \
-  node dist/index.js
+  paperless-mcp
 ```
 
 Setup:
@@ -436,7 +515,7 @@ LAN clients connect to `http://<host>:3001/mcp` with their own Paperless API
 token. Run `sync_embeddings` once with the admin token to build the shared
 semantic index.
 
-To build the image yourself instead of pulling it, a `Dockerfile` is included:
+To build the image yourself instead of pulling it, a multi-stage `Dockerfile` that compiles the binary is included:
 
 ```bash
 docker build -t paperless-mcp .
@@ -444,21 +523,16 @@ docker build -t paperless-mcp .
 
 ## Development
 
-For local development, clone the repo and build the `dist/` output:
+For local development, clone the repo and build with Cargo (Rust 1.89 or newer and a C compiler):
 
 ```bash
-npm install
-npm run build
-npm test
+cargo build --release   # target/release/paperless-mcp
+cargo test
 ```
 
-To run your local build instead of the npm package, use `"command": "node"` with
-`"args": ["/path/to/paperless-mcp/dist/index.js"]` in your MCP config.
+To run your local build instead of the release, use `"command": "/path/to/paperless-mcp/target/release/paperless-mcp"` in your MCP config.
 
-Optionally enable the git pre-commit hooks, which run the same `format:check` /
-`lint` / `typecheck` / `test` gates as CI before each commit. They use
-[prek](https://github.com/j178/prek) (a fast, dependency-free pre-commit runner);
-install it, then activate the hooks once per clone:
+Optionally enable the git pre-commit hooks, which run `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` and `cargo test`, the same gates as CI, before each commit. They use [prek](https://github.com/j178/prek) (a fast, dependency-free pre-commit runner); install it, then activate the hooks once per clone:
 
 ```bash
 prek install
@@ -466,12 +540,11 @@ prek install
 
 ### Updating a source install
 
-The server runs from the compiled `dist/` output, so updating is just rebuild + restart — there's no need to re-run `claude mcp add` (the launch command and path don't change):
+Rebuild and restart:
 
 ```bash
-git pull          # if you track a remote
-npm install       # only if dependencies changed
-npm run build     # recompile src/ -> dist/
+git pull
+cargo build --release
 ```
 
 Then restart your MCP client so it re-spawns the server with the new build. Verify with `claude mcp list` (should show `paperless ✓ connected`) or run `/mcp` inside a session.
@@ -483,7 +556,7 @@ claude mcp remove paperless
 claude mcp add paperless --scope user \
   --env PAPERLESS_URL=http://localhost:8000 \
   --env PAPERLESS_TOKEN=your-api-token \
-  -- node /path/to/paperless-mcp/dist/index.js
+  -- /path/to/paperless-mcp/target/release/paperless-mcp
 ```
 
 ### Regenerating the API spec
@@ -493,7 +566,7 @@ claude mcp add paperless --scope user \
 ```bash
 PAPERLESS_URL=https://your-paperless-instance.example.com \
 PAPERLESS_TOKEN=your-api-token \
-npm run spec:update
+bash scripts/update-openapi.sh
 ```
 
 This fetches `GET /api/schema/` and overwrites `paperless-openapi.yaml`. Run it whenever you upgrade Paperless-ngx.
@@ -502,18 +575,18 @@ This fetches `GET /api/schema/` and overwrites `paperless-openapi.yaml`. Run it 
 
 `.github/workflows/api-drift.yml` runs weekly (and on demand, with an image tag of your choice). It starts the latest Paperless-ngx image, downloads its schema and:
 
-- fails if a tool calls an endpoint that no longer exists (`scripts/api-drift.mjs` reads the endpoints from `src/`),
+- fails if a tool calls an endpoint that no longer exists (`scripts/api-drift.mjs` reads the endpoints from the `*.rs` files in `src/`),
 - reports changed parameters and fields of the endpoints in use, new endpoints without a tool, and a changed API version, compared with the committed `paperless-openapi.yaml`,
-- runs the live smoke test (`src/__tests__/live.test.ts`) against the instance, once with the pinned API version and once with the server default.
+- runs the live smoke test (`tests/live.rs`) against the instance, once with the pinned API version and once with the server default.
 
 Any drift opens or updates an issue labelled `api-drift`, which closes itself once a run is clean. To accept a new schema as the baseline, download the `paperless-openapi` artifact from the run and commit it as `paperless-openapi.yaml`.
 
 Run the same checks locally:
 
 ```bash
-npm run spec:drift                                 # tool endpoints vs. the committed spec
-npm run spec:drift -- --latest path/to/schema.yaml # full comparison with another schema
-PAPERLESS_LIVE_URL=http://localhost:8000 PAPERLESS_LIVE_TOKEN=... npm run test:live
+node scripts/api-drift.mjs                                 # tool endpoints vs. the committed spec
+node scripts/api-drift.mjs --latest path/to/schema.yaml    # full comparison with another schema
+PAPERLESS_LIVE_URL=http://localhost:8000 PAPERLESS_LIVE_TOKEN=... cargo test --test live
 ```
 
 The live test creates and deletes objects, so point it at a throwaway instance.
