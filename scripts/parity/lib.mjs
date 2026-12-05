@@ -134,9 +134,12 @@ export class Process {
     let port;
     let stderr = "";
     for (let attempt = 0; attempt < 10; attempt++) {
-      port = await freePort();
+      port = this.env.PORT && attempt === 0 ? Number(this.env.PORT) : await freePort();
+      const sub = Object.fromEntries(
+        Object.entries(env).map(([k, v]) => [k, String(v).replaceAll("${PORT}", String(port))]),
+      );
       this.child = spawn(cmd, args, {
-        env: { ...env, MCP_TRANSPORT: "http", PORT: String(port) },
+        env: { ...sub, MCP_TRANSPORT: "http", PORT: String(port) },
         stdio: ["ignore", "pipe", "pipe"],
       });
       stderr = "";
