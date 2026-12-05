@@ -157,3 +157,66 @@ export const cases = [
 ];
 
 export const unused = [search];
+
+export async function suite(h, module) {
+  const { Process } = await import("./lib.mjs");
+  const { mkdtempSync, rmSync, existsSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const routes = [
+    ...Object.entries({ ...ollama, ...list, ...detail }),
+    [
+      /^GET \/api\/documents\/\?id__in=/,
+      (req) => {
+        const ids = new URL(req.url, "http://x").searchParams.get("id__in").split(",").map(Number);
+        return page(ids.map((id) => doc(id)));
+      },
+    ],
+  ];
+  const call = async (p, name, args) => {
+    const res = await p.rpc.request("tools/call", { name, arguments: args });
+    return res.result?.content?.[0]?.text ?? res;
+  };
+  for (const [writer, reader] of [
+    ["node", "rust"],
+    ["rust", "node"],
+  ]) {
+    const label = `vectors.db written by ${writer} is read by ${reader}`;
+    if (h.only && !label.includes(h.only)) continue;
+    const dir = mkdtempSync(join(tmpdir(), "parity-vectors-"));
+    try {
+      const expandedEnv = Object.fromEntries(
+        Object.entries({ ...env, PAPERLESS_MCP_DATA: dir }).map(([k, v]) => [
+          k,
+          String(v).replace("${MOCK}", h.mock.url),
+        ]),
+      );
+      const queries = ["rent for the flat", "tax", "Steuererklärung"];
+      const run = async (impl, sync) => {
+        h.mock.reset(routes);
+        const p = await new Process(
+          impl,
+          { PAPERLESS_URL: h.mock.url, ...expandedEnv },
+          "stdio",
+          "admin",
+        ).start();
+        const out = { status: await call(p, "embedding_status", {}) };
+        if (sync) out.sync = await call(p, "sync_embeddings", {});
+        out.search = [];
+        for (const query of queries) out.search.push(await call(p, "semantic_search", { query }));
+        await p.stop();
+        return out;
+      };
+      const written = await run(writer, true);
+      const reread = await run(reader, false);
+      const own = await run(writer, false);
+      const a = h.normalize({ status: own.status, search: own.search });
+      const b = h.normalize({ status: reread.status, search: reread.search });
+      if (existsSync(join(dir, "vectors.db")) && h.same(a, b) && written.sync)
+        h.record(module, label, "pass");
+      else h.record(module, label, "fail", h.diff(a, b));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+}
