@@ -2,86 +2,177 @@
 import { readFileSync, readdirSync, writeFileSync, appendFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import ts from "typescript";
-import { parse } from "yaml";
+import { parseYaml } from "./yaml.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const METHODS = ["get", "post", "put", "patch", "delete", "head"];
 const MAX_DEPTH = 6;
+const VERBS = new Map([
+  ["get", "GET"],
+  ["fetch_all_pages", "GET"],
+  ["post", "POST"],
+  ["put", "PUT"],
+  ["patch", "PATCH"],
+  ["delete", "DELETE"],
+]);
 
 function sourceFiles(dir) {
   return readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
     const p = join(dir, e.name);
-    if (e.isDirectory()) return e.name === "__tests__" ? [] : sourceFiles(p);
-    return e.name.endsWith(".ts") ? [p] : [];
+    if (e.isDirectory()) return e.name === "tests" ? [] : sourceFiles(p);
+    return e.name.endsWith(".rs") ? [p] : [];
   });
 }
 
-function literalPath(node) {
-  if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) return node.text;
-  if (!ts.isTemplateExpression(node)) return undefined;
-  let out = node.head.text;
-  for (const span of node.templateSpans) {
-    const isQuery =
-      ts.isCallExpression(span.expression) && span.expression.expression.getText() === "buildQS";
-    out += (isQuery ? "" : "{}") + span.literal.text;
-  }
-  return out;
+function unescapeRust(body) {
+  return body.replace(/\\(?:x([0-9a-fA-F]{2})|u\{([0-9a-fA-F_]+)\}|(.))/gs, (_, x, u, c) => {
+    if (x) return String.fromCharCode(parseInt(x, 16));
+    if (u) return String.fromCodePoint(parseInt(u.replace(/_/g, ""), 16));
+    return { n: "\n", r: "\r", t: "\t", 0: "\0" }[c] ?? c;
+  });
 }
 
-function methodsOf(node) {
-  const call = node.parent;
-  if (!ts.isCallExpression(call) || call.arguments[0] !== node) return ["ANY"];
-  const callee = ts.isPropertyAccessExpression(call.expression) ? call.expression.name.text : "";
-  if (callee === "upload") return ["POST"];
-  const init = call.arguments[1];
-  if (!init) return ["GET"];
-  if (!ts.isObjectLiteralExpression(init)) return ["ANY"];
-  const prop = init.properties.find(
-    (p) => ts.isPropertyAssignment(p) && p.name.getText() === "method",
-  );
-  if (!prop) {
-    const dynamic = init.properties.some(
-      (p) => ts.isSpreadAssignment(p) || ts.isShorthandPropertyAssignment(p),
-    );
-    return dynamic ? ["ANY"] : ["GET"];
+function tokenize(text) {
+  const tokens = [];
+  let i = 0;
+  while (i < text.length) {
+    const c = text[i];
+    if (c === "/" && text[i + 1] === "/") {
+      while (i < text.length && text[i] !== "\n") i++;
+    } else if (c === "/" && text[i + 1] === "*") {
+      let depth = 1;
+      i += 2;
+      while (i < text.length && depth > 0) {
+        if (text[i] === "/" && text[i + 1] === "*") (depth++, (i += 2));
+        else if (text[i] === "*" && text[i + 1] === "/") (depth--, (i += 2));
+        else i++;
+      }
+    } else if (c === "r" && /^r#*"/.test(text.slice(i, i + 40)) && !/\w/.test(text[i - 1] ?? "")) {
+      const hashes = /^r(#*)"/.exec(text.slice(i, i + 40))[1];
+      const open = i + 2 + hashes.length - 1;
+      const close = text.indexOf(`"${hashes}`, open);
+      if (close < 0) break;
+      tokens.push({ type: "str", value: text.slice(open, close), start: i });
+      i = close + 1 + hashes.length;
+    } else if (c === '"') {
+      const start = i;
+      i++;
+      while (i < text.length && text[i] !== '"') i += text[i] === "\\" ? 2 : 1;
+      tokens.push({ type: "str", value: unescapeRust(text.slice(start + 1, i)), start });
+      i++;
+    } else if (c === "'") {
+      const m = /^'(?:\\.[^']*|[^\\'])'/s.exec(text.slice(i, i + 12));
+      i += m ? m[0].length : 1;
+    } else if (/[A-Za-z_]/.test(c)) {
+      const start = i;
+      while (i < text.length && /\w/.test(text[i])) i++;
+      tokens.push({ type: "ident", value: text.slice(start, i), start });
+    } else {
+      if ("()[]{},".includes(c)) tokens.push({ type: "punct", value: c, start: i });
+      i++;
+    }
   }
-  const found = [];
-  const visit = (n) => {
-    if (ts.isStringLiteral(n) && METHODS.includes(n.text.toLowerCase()))
-      found.push(n.text.toUpperCase());
-    ts.forEachChild(n, visit);
-  };
-  visit(prop.initializer);
-  return found.length ? found : ["ANY"];
+  return tokens;
+}
+
+function literalPath(value) {
+  const path = value.replace(/\{[^{}]*\}/g, (match, offset) =>
+    offset + match.length === value.length && value[offset - 1] === "/" ? "" : "{}",
+  );
+  return path.split("?")[0];
+}
+
+function callOf(text, tokens, index) {
+  const before = text.slice(0, tokens[index].start);
+  const m = /\.?(\w+)\s*\(\s*&?\s*(?:format!\s*\(\s*)?$/.exec(before);
+  if (!m) return undefined;
+  const open = tokens.findIndex(
+    (t, k) => k < index && t.type === "punct" && t.value === "(" && t.start >= m.index,
+  );
+  if (open < 0) return undefined;
+  const rest = [];
+  let depth = 0;
+  let seenComma = false;
+  for (let k = open; k < tokens.length; k++) {
+    const t = tokens[k];
+    if (t.type === "punct") {
+      if ("([{".includes(t.value)) depth++;
+      else if (")]}".includes(t.value)) depth--;
+      if (depth === 0) break;
+      if (t.value === "," && depth === 1 && !seenComma) {
+        seenComma = true;
+        continue;
+      }
+    }
+    if (seenComma) rest.push(t);
+  }
+  return { name: m[1], rest };
+}
+
+function bound(text, tokens, index) {
+  const m = /let\s+(?:mut\s+)?(\w+)\s*=\s*(?:format!\s*\(\s*)?$/.exec(
+    text.slice(0, tokens[index].start),
+  );
+  if (!m) return undefined;
+  for (let k = index + 1; k < tokens.length; k++) {
+    if (tokens[k].type !== "ident" || tokens[k].value !== m[1]) continue;
+    const call = callOf(text, tokens, k);
+    if (call) return call;
+  }
+  return undefined;
+}
+
+function methodsOf(text, tokens, index) {
+  const call = callOf(text, tokens, index) ?? bound(text, tokens, index);
+  if (!call) return ["ANY"];
+  if (VERBS.has(call.name)) return [VERBS.get(call.name)];
+  if (!["fetch", "download", "upload"].includes(call.name)) return ["ANY"];
+  const found = call.rest
+    .filter((t) => t.type === "str" && METHODS.includes(t.value.toLowerCase()))
+    .map((t) => t.value.toUpperCase());
+  if (found.length) return [...new Set(found)];
+  if (call.name === "upload") return ["POST"];
+  const second = call.rest
+    .map((t) => t.value)
+    .join("")
+    .replace(/,$/, "");
+  if (second === "" || second === "Initnew()") return ["GET"];
+  if (call.rest.length === 1 && call.rest[0].type === "ident") {
+    const name = call.rest[0].value;
+    const before = text.slice(Math.max(0, tokens[index].start - 1500), tokens[index].start);
+    const declared = [...before.matchAll(new RegExp(`let(?: mut)? ${name}\\b[^;]*;`, "g"))].pop();
+    const strings = declared
+      ? tokenize(declared[0])
+          .filter((t) => t.type === "str" && METHODS.includes(t.value.toLowerCase()))
+          .map((t) => t.value.toUpperCase())
+      : [];
+    if (strings.length) return [...new Set(strings)];
+  }
+  return ["ANY"];
 }
 
 export function extractCalls(srcDir = join(ROOT, "src")) {
   const calls = [];
   for (const file of sourceFiles(srcDir)) {
-    const sf = ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.ES2022, true);
-    const visit = (node) => {
-      const path = literalPath(node);
-      if (path?.startsWith("/api/")) {
-        const line = sf.getLineAndCharacterOfPosition(node.getStart()).line + 1;
-        for (const method of methodsOf(node)) {
-          calls.push({
-            method,
-            path: path.split("?")[0],
-            where: `${relative(ROOT, file)}:${line}`,
-          });
-        }
-        return;
+    const text = readFileSync(file, "utf8");
+    const tokens = tokenize(text);
+    tokens.forEach((token, index) => {
+      if (token.type !== "str" || !token.value.startsWith("/api/")) return;
+      const line = text.slice(0, token.start).split("\n").length;
+      for (const method of methodsOf(text, tokens, index)) {
+        calls.push({
+          method,
+          path: literalPath(token.value),
+          where: `${relative(ROOT, file)}:${line}`,
+        });
       }
-      ts.forEachChild(node, visit);
-    };
-    visit(sf);
+    });
   }
   return calls;
 }
 
 export function loadSpec(file) {
-  return parse(readFileSync(file, "utf8"), { maxAliasCount: -1 });
+  return parseYaml(readFileSync(file, "utf8"));
 }
 
 const normalize = (path) => path.replace(/\{[^}]*\}/g, "{}");

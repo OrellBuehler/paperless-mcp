@@ -1,10 +1,12 @@
+target
+binaries
 node_modules
-dist
 .git
 .github
 docs
-src/__tests__
+tests
+site
+scripts
 *.md
 .env
 .env.*
-npm-debug.log*

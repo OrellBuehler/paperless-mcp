@@ -1,29 +1,21 @@
-# Managed by prek (https://github.com/j178/prek). Install hooks with: prek install
-# Mirrors the CI quality gates (.github/workflows/ci.yml) so commits are validated locally.
 repos:
   - repo: local
     hooks:
       - id: format
-        name: prettier format check
-        entry: npm run format:check
+        name: format:check (cargo fmt)
+        entry: cargo fmt --check
         language: system
         pass_filenames: false
         always_run: true
       - id: lint
-        name: eslint
-        entry: npm run lint
-        language: system
-        pass_filenames: false
-        always_run: true
-      - id: typecheck
-        name: typecheck
-        entry: npm run typecheck
+        name: lint (clippy)
+        entry: cargo clippy --all-targets -- -D warnings
         language: system
         pass_filenames: false
         always_run: true
       - id: test
-        name: vitest
-        entry: npm test
+        name: test (cargo test)
+        entry: cargo test
         language: system
         pass_filenames: false
         always_run: true
