@@ -141,18 +141,26 @@ export async function suite(h, module) {
       },
     ],
     ["resources/subscribe", { method: "resources/subscribe", params: { uri: "paperless://tags" } }],
+    ["tools/call without name", { method: "tools/call", params: {} }],
+    ["tools/call numeric name", { method: "tools/call", params: { name: 5 } }],
+    ["tools/call without params", { method: "tools/call" }],
+    [
+      "tools/call numeric arguments",
+      { method: "tools/call", params: { name: "get_status", arguments: 5 } },
+    ],
+    [
+      "tools/call array arguments",
+      { method: "tools/call", params: { name: "get_status", arguments: [] } },
+    ],
+    ["prompts/get without params", { method: "prompts/get" }],
+    ["resources/subscribe without uri", { method: "resources/subscribe", params: {} }],
+    ["resources/unsubscribe numeric uri", { method: "resources/unsubscribe", params: { uri: 1 } }],
   ];
   for (const [label, step] of probes) {
     const a = h.normalize(await h.perform(pair.node.rpc, step));
     const b = h.normalize(await h.perform(pair.rust.rpc, step));
     const normalize = (x) => JSON.parse(JSON.stringify(x));
     if (h.same(normalize(a), normalize(b))) h.record(module, `protocol: ${label}`, "pass");
-    else
-      h.record(
-        module,
-        `protocol: ${label}`,
-        "known",
-        `rmcp and the TypeScript SDK answer differently\\n${h.diff(a, b)}`,
-      );
+    else h.record(module, `protocol: ${label}`, "fail", h.diff(a, b));
   }
 }

@@ -115,13 +115,10 @@ export const cases = [
     { "GET /api/tags/?page=1&page_size=100": page([]) },
     { label: "scheme case" },
   ),
-  {
-    name: "resources/read without uri",
-    method: "resources/read",
-    params: {},
-    known:
-      "malformed request params: the TypeScript SDK answers -32603 with its raw zod issue list, rmcp answers -32601",
-  },
+  { name: "resources/read without uri", method: "resources/read", params: {} },
+  { name: "resources/read with a numeric uri", method: "resources/read", params: { uri: 5 } },
+  { name: "resources/read without params", method: "resources/read" },
+
   { name: "resources/list", method: "resources/list", params: {} },
   { name: "resources/templates/list", method: "resources/templates/list", params: {} },
 ];

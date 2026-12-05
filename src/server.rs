@@ -18,6 +18,7 @@ use rmcp::model::{
 };
 use rmcp::service::{RequestContext, RoleServer};
 use rmcp::{ErrorData, ServerHandler};
+use serde_json::{json, Map, Value};
 use std::borrow::Cow;
 use std::sync::{Arc, OnceLock};
 
@@ -230,6 +231,71 @@ fn content_block(item: Item) -> ContentBlock {
     }
 }
 
+fn issue(expected: &str, path: &[&str], received: &str) -> Value {
+    json!({
+        "expected": expected,
+        "code": "invalid_type",
+        "path": path,
+        "message": format!("Invalid input: expected {expected}, received {received}"),
+    })
+}
+
+fn received(value: Option<&Value>) -> &'static str {
+    match value {
+        None => "undefined",
+        Some(Value::Null) => "null",
+        Some(Value::Bool(_)) => "boolean",
+        Some(Value::Number(_)) => "number",
+        Some(Value::String(_)) => "string",
+        Some(Value::Array(_)) => "array",
+        Some(Value::Object(_)) => "object",
+    }
+}
+
+fn sdk_issues(issues: Vec<Value>) -> Option<ErrorData> {
+    if issues.is_empty() {
+        return None;
+    }
+    let text = serde_json::to_string_pretty(&issues).ok()?;
+    Some(protocol_error(-32603, text))
+}
+
+fn sdk_request_error(method: &str, params: Option<&Value>) -> Option<ErrorData> {
+    let key = match method {
+        "tools/call" | "prompts/get" => "name",
+        "resources/read" => "uri",
+        _ => return None,
+    };
+    let Some(Value::Object(map)) = params else {
+        return sdk_issues(vec![issue("object", &["params"], received(params))]);
+    };
+    let mut issues = Vec::new();
+    if !matches!(map.get(key), Some(Value::String(_))) {
+        issues.push(issue("string", &["params", key], received(map.get(key))));
+    }
+    if method == "tools/call" || method == "prompts/get" {
+        if let Some(args) = map.get("arguments") {
+            if !args.is_object() {
+                issues.push(issue(
+                    "record",
+                    &["params", "arguments"],
+                    received(Some(args)),
+                ));
+            }
+        }
+    }
+    sdk_issues(issues)
+}
+
+fn sdk_prompt_arguments_error(arguments: Option<&Map<String, Value>>) -> Option<ErrorData> {
+    let issues = arguments?
+        .iter()
+        .filter(|(_, v)| !v.is_string())
+        .map(|(k, v)| issue("string", &["params", "arguments", k], received(Some(v))))
+        .collect();
+    sdk_issues(issues)
+}
+
 fn method_not_found() -> ErrorData {
     ErrorData::new(ErrorCode::METHOD_NOT_FOUND, "Method not found", None)
 }
@@ -271,10 +337,11 @@ impl ServerHandler for PaperlessServer {
 
     async fn on_custom_request(
         &self,
-        _request: CustomRequest,
+        request: CustomRequest,
         _context: RequestContext<RoleServer>,
     ) -> Result<CustomResult, ErrorData> {
-        Err(method_not_found())
+        Err(sdk_request_error(&request.method, request.params.as_ref())
+            .unwrap_or_else(method_not_found))
     }
 
     fn get_info(&self) -> ServerConfig {
@@ -335,6 +402,9 @@ impl ServerHandler for PaperlessServer {
         request: GetPromptRequestParams,
         context: RequestContext<RoleServer>,
     ) -> Result<GetPromptResponse, ErrorData> {
+        if let Some(e) = sdk_prompt_arguments_error(request.arguments.as_ref()) {
+            return Err(e);
+        }
         let built = self.built(&context)?;
         match built.registry.get_prompt(&request.name, request.arguments) {
             Ok(text) => {
@@ -380,5 +450,37 @@ impl ServerHandler for PaperlessServer {
             Err(ReadError::NotFound(m)) => Err(protocol_error(-32602, m)),
             Err(ReadError::Failed(m)) => Err(protocol_error(-32603, m)),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn message(e: Option<ErrorData>) -> Value {
+        serde_json::from_str(&e.unwrap().message).unwrap()
+    }
+
+    #[test]
+    fn reports_malformed_request_params_like_the_typescript_sdk() {
+        let e = sdk_request_error("tools/call", Some(&json!({"name": 5, "arguments": []})));
+        assert_eq!(
+            message(e),
+            json!([
+                {"expected": "string", "code": "invalid_type", "path": ["params", "name"], "message": "Invalid input: expected string, received number"},
+                {"expected": "record", "code": "invalid_type", "path": ["params", "arguments"], "message": "Invalid input: expected record, received array"},
+            ])
+        );
+        let e = sdk_request_error("resources/read", None);
+        assert_eq!(
+            message(e),
+            json!([{"expected": "object", "code": "invalid_type", "path": ["params"], "message": "Invalid input: expected object, received undefined"}])
+        );
+        assert!(sdk_request_error("tools/call", Some(&json!({"name": "x"}))).is_none());
+        assert!(sdk_request_error("resources/subscribe", None).is_none());
+        let args = json!({"a": "x", "b": 1, "c": null});
+        let e = sdk_prompt_arguments_error(args.as_object());
+        assert_eq!(e.as_ref().unwrap().code, ErrorCode::INTERNAL_ERROR);
+        assert_eq!(message(e).as_array().unwrap().len(), 2);
     }
 }

@@ -1,7 +1,7 @@
 import { prompt } from "./cases.mjs";
 
-const SDK_REQUEST_VALIDATION =
-  "malformed request params: the TypeScript SDK validates them with its zod request schemas and answers -32603 with the raw issue list, rmcp deserialises typed params and answers -32601/-32602 with other text";
+const NULL_AS_ABSENT =
+  "rmcp deserialises an explicit null for an optional field as absent before any handler runs; the TypeScript SDK rejects it with a zod issue list";
 
 export const cases = [
   prompt("triage_inbox", undefined),
@@ -15,11 +15,7 @@ export const cases = [
   prompt("tax_prep", { year: "２０２５" }, { label: "fullwidth digits are rejected" }),
   prompt("tax_prep", {}, { label: "missing year" }),
   prompt("tax_prep", undefined, { label: "no arguments" }),
-  prompt(
-    "tax_prep",
-    { year: 2025 },
-    { label: "number instead of string", known: SDK_REQUEST_VALIDATION },
-  ),
+  prompt("tax_prep", { year: 2025 }, { label: "number instead of string" }),
   prompt("monthly_review", { month: "2025-03" }),
   prompt("monthly_review", { month: "2025-12" }, { label: "december" }),
   prompt("monthly_review", { month: "2025-01" }, { label: "january" }),
@@ -35,12 +31,15 @@ export const cases = [
     { label: "special characters" },
   ),
   prompt("find_document", {}, { label: "missing description" }),
-  prompt(
-    "find_document",
-    { description: 5 },
-    { label: "number description", known: SDK_REQUEST_VALIDATION },
-  ),
+  prompt("find_document", { description: 5 }, { label: "number description" }),
   prompt("does_not_exist", {}, { label: "unknown prompt" }),
+  {
+    name: "prompts/list with a numeric cursor",
+    method: "prompts/list",
+    params: { cursor: 5 },
+    known:
+      "rmcp ignores a non-string cursor in its typed list params; the TypeScript SDK rejects it with a zod issue list",
+  },
   {
     name: "prompts/list pagination cursor ignored",
     method: "prompts/list",
@@ -50,24 +49,21 @@ export const cases = [
     name: "prompts/get without name",
     method: "prompts/get",
     params: {},
-    known: SDK_REQUEST_VALIDATION,
   },
   {
     name: "prompts/get with null arguments",
     method: "prompts/get",
     params: { name: "tax_prep", arguments: null },
-    known: SDK_REQUEST_VALIDATION,
+    known: NULL_AS_ABSENT,
   },
   {
     name: "prompts/get with array arguments",
     method: "prompts/get",
     params: { name: "tax_prep", arguments: [] },
-    known: SDK_REQUEST_VALIDATION,
   },
   {
     name: "prompts/get with non-string argument",
     method: "prompts/get",
     params: { name: "find_document", arguments: { description: ["a"] } },
-    known: SDK_REQUEST_VALIDATION,
   },
 ];
