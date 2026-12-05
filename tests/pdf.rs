@@ -193,3 +193,132 @@ fn text_extraction_of_an_empty_file_matches_unpdf() {
         "The PDF file is empty, i.e. its size is zero bytes."
     );
 }
+
+fn edit(bytes: &[u8], from: &str, to: &str) -> Vec<u8> {
+    let text = String::from_utf8_lossy(bytes).replace(from, to);
+    text.into_bytes()
+}
+
+fn three() -> Vec<u8> {
+    flat(&["page one", "page two", "page three"])
+}
+
+fn recovered_texts(bytes: &[u8]) -> Vec<String> {
+    texts(&pdf::copy_pages(bytes, &[0, 1, 2]).unwrap())
+}
+
+const ALL: [&str; 3] = ["page one", "page two", "page three"];
+
+#[test]
+fn finds_the_catalog_by_scanning_like_pdf_lib() {
+    for damaged in [
+        edit(&three(), "/Root", "/Rxot"),
+        edit(&three(), "/Root 1 0 R", "/Root 99 0 R"),
+        edit(&three(), "/Root 1 0 R", "/Root 2 0 R"),
+        edit(&three(), "/Root 1 0 R", "/Root 4 0 R"),
+        edit(&three(), "\n1 0 obj", "\n11 0 obj"),
+    ] {
+        assert_eq!(pdf::page_count(&damaged).unwrap(), 3);
+        assert_eq!(recovered_texts(&damaged), ALL);
+    }
+}
+
+#[test]
+fn recovers_from_a_missing_trailer_and_xref() {
+    let pdf = three();
+    let text = String::from_utf8_lossy(&pdf).to_string();
+    let no_xref = pdf[..text.find("xref\n").unwrap()].to_vec();
+    let no_eof = edit(&pdf, "%%EOF", "");
+    let zeroed = {
+        let mut out = String::new();
+        for line in text.lines() {
+            if line.ends_with(" 00000 n ") {
+                out.push_str("0000000000 00000 n \n");
+            } else {
+                out.push_str(line);
+                out.push('\n');
+            }
+        }
+        out.into_bytes()
+    };
+    for damaged in [no_xref, no_eof, zeroed] {
+        assert_eq!(recovered_texts(&damaged), ALL);
+    }
+}
+
+#[test]
+fn skips_page_references_without_an_object() {
+    let pdf = edit(&three(), "/Kids [4 0 R", "/Kids [44 0 R 4 0 R");
+    assert_eq!(pdf::page_count(&pdf).unwrap(), 3);
+    assert_eq!(recovered_texts(&pdf), ALL);
+    let missing = edit(&three(), "\n6 0 obj", "\n66 0 obj");
+    assert_eq!(pdf::page_count(&missing).unwrap(), 2);
+}
+
+#[test]
+fn the_last_definition_of_an_object_wins() {
+    let mut pdf = three();
+    pdf.extend(b"2 0 obj\n<< /Type /Pages /Kids [8 0 R 4 0 R] /Count 2 /MediaBox [0 0 595 842] >>\nendobj\n");
+    assert_eq!(pdf::page_count(&pdf).unwrap(), 2);
+    assert_eq!(
+        texts(&pdf::copy_pages(&pdf, &[0, 1]).unwrap()),
+        ["page three", "page one"]
+    );
+}
+
+#[test]
+fn ignores_a_wrong_stream_length() {
+    let pdf = three();
+    let text = String::from_utf8_lossy(&pdf).to_string();
+    let wrong = text
+        .split("/Length ")
+        .enumerate()
+        .map(|(i, part)| {
+            if i == 0 {
+                part.to_string()
+            } else {
+                let rest = part.trim_start_matches(|c: char| c.is_ascii_digit());
+                format!("/Length 5{rest}")
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("");
+    assert_eq!(recovered_texts(wrong.as_bytes()), ALL);
+}
+
+#[test]
+fn reports_unusable_page_trees_with_the_pdf_lib_text() {
+    let err = |b: &[u8]| pdf::page_count(b).unwrap_err().to_string();
+    assert_eq!(
+        err(b"%PDF-1.4\n%%EOF\n"),
+        "TypeError: Cannot read properties of undefined (reading 'Pages')"
+    );
+    assert_eq!(
+        err(&edit(&three(), "/Type /Catalog ", "")),
+        "TypeError: _this.catalog.Pages is not a function"
+    );
+    assert_eq!(
+        err(&edit(&three(), "/Type /Pages ", "")),
+        "TypeError: _this.catalog.Pages(...).traverse is not a function"
+    );
+    assert_eq!(
+        err(&edit(&three(), "/Pages 2 0 R", "")),
+        "Error: Expected instance of PDFDict, but got instance of undefined"
+    );
+    assert_eq!(
+        err(&edit(&three(), "/Pages 2 0 R", "/Pages 5")),
+        "Error: Expected instance of PDFDict, but got instance of PDFNumber"
+    );
+    assert_eq!(
+        err(&edit(&three(), "/Kids [4 0 R 6 0 R 8 0 R]", "")),
+        "Error: Expected instance of PDFArray, but got instance of undefined"
+    );
+    assert_eq!(
+        err(&edit(&three(), "/Kids [", "/Kids [2 0 R ")),
+        "RangeError: Maximum call stack size exceeded"
+    );
+    assert_eq!(
+        pdf::page_count(&edit(&three(), "/Type /Page ", "")).unwrap(),
+        0
+    );
+}

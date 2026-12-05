@@ -32,20 +32,335 @@ fn no_header(bytes: &[u8]) -> Error {
     ))
 }
 
-fn load(bytes: &[u8]) -> Result<Document> {
+fn type_is(obj: &Object, name: &[u8]) -> bool {
+    obj.as_dict()
+        .and_then(|d| d.get(b"Type"))
+        .and_then(Object::as_name)
+        .is_ok_and(|n| n == name)
+}
+
+fn pdf_lib_name(obj: Option<&Object>) -> &'static str {
+    match obj {
+        None | Some(Object::Null) => "undefined",
+        Some(Object::Boolean(_)) => "PDFBool",
+        Some(Object::Integer(_) | Object::Real(_)) => "PDFNumber",
+        Some(Object::Name(_)) => "PDFName",
+        Some(Object::String(_, lopdf::StringFormat::Hexadecimal)) => "PDFHexString",
+        Some(Object::String(..)) => "PDFString",
+        Some(Object::Array(_)) => "PDFArray",
+        Some(Object::Dictionary(_)) => "PDFDict",
+        Some(Object::Stream(_)) => "PDFRawStream",
+        Some(Object::Reference(_)) => "PDFRef",
+    }
+}
+
+fn unexpected(expected: &str, actual: Option<&Object>) -> Error {
+    Error::new(format!(
+        "Expected instance of {expected}, but got instance of {}",
+        pdf_lib_name(actual)
+    ))
+}
+
+fn recover_root(doc: &mut Document) {
+    let valid = doc
+        .trailer
+        .get(b"Root")
+        .and_then(Object::as_reference)
+        .and_then(|id| doc.get_object(id))
+        .is_ok_and(|o| type_is(o, b"Catalog"));
+    if valid {
+        return;
+    }
+    let found = doc
+        .objects
+        .iter()
+        .rev()
+        .find(|(_, o)| type_is(o, b"Catalog"))
+        .map(|(id, _)| *id);
+    if let Some(id) = found {
+        doc.trailer.set("Root", Object::Reference(id));
+    }
+}
+
+fn resolve<'a>(doc: &'a Document, obj: &'a Object) -> Option<&'a Object> {
+    match obj {
+        Object::Reference(id) => doc.get_object(*id).ok(),
+        other => Some(other),
+    }
+}
+
+fn walk(
+    doc: &Document,
+    node: ObjectId,
+    depth: usize,
+    out: &mut Vec<ObjectId>,
+    dangling: &mut bool,
+) -> Result<()> {
+    if depth > 400 {
+        return Err(Error::named(
+            "RangeError",
+            "Maximum call stack size exceeded",
+        ));
+    }
+    let dict = doc
+        .get_dictionary(node)
+        .map_err(|e| Error::new(e.to_string()))?;
+    let kids = dict.get(b"Kids").ok().and_then(|k| resolve(doc, k));
+    let Some(Object::Array(kids)) = kids else {
+        return Err(unexpected("PDFArray", kids));
+    };
+    for kid in kids {
+        let Object::Reference(id) = kid else { continue };
+        match doc.get_object(*id) {
+            Ok(o) if type_is(o, b"Pages") => walk(doc, *id, depth + 1, out, dangling)?,
+            Ok(o) if type_is(o, b"Page") => out.push(*id),
+            Ok(_) => {}
+            Err(_) => *dangling = true,
+        }
+    }
+    Ok(())
+}
+
+fn pages_like_pdf_lib(doc: &Document) -> Result<(Vec<ObjectId>, bool)> {
+    let catalog = doc
+        .trailer
+        .get(b"Root")
+        .ok()
+        .and_then(|r| resolve(doc, r))
+        .filter(|o| !matches!(o, Object::Null));
+    let Some(catalog) = catalog else {
+        return Err(Error::named(
+            "TypeError",
+            "Cannot read properties of undefined (reading 'Pages')",
+        ));
+    };
+    if !type_is(catalog, b"Catalog") {
+        return Err(Error::named(
+            "TypeError",
+            "_this.catalog.Pages is not a function",
+        ));
+    }
+    let entry = catalog
+        .as_dict()
+        .ok()
+        .and_then(|c| c.get(b"Pages").ok())
+        .and_then(|p| resolve(doc, p));
+    let mut pages = Vec::new();
+    let mut dangling = false;
+    match entry {
+        Some(o) if type_is(o, b"Pages") => {
+            if let Ok(Object::Reference(id)) = catalog.as_dict().and_then(|c| c.get(b"Pages")) {
+                walk(doc, *id, 0, &mut pages, &mut dangling)?;
+            }
+        }
+        Some(Object::Dictionary(_)) => {
+            return Err(Error::named(
+                "TypeError",
+                "_this.catalog.Pages(...).traverse is not a function",
+            ))
+        }
+        other => return Err(unexpected("PDFDict", other)),
+    }
+    Ok((pages, dangling))
+}
+
+struct Candidate {
+    doc: Document,
+    pages: Vec<ObjectId>,
+    doubtful: bool,
+}
+
+fn assess(mut doc: Document) -> Result<Candidate> {
+    let encrypt_present = doc
+        .trailer
+        .get(b"Encrypt")
+        .ok()
+        .and_then(|e| resolve(&doc, e))
+        .is_some_and(|o| !matches!(o, Object::Null));
+    if encrypt_present || doc.was_encrypted() {
+        return Err(Error::new(ENCRYPTED));
+    }
+    recover_root(&mut doc);
+    let (pages, dangling) = pages_like_pdf_lib(&doc)?;
+    let doubtful = dangling || doc.xref_recovery.is_some();
+    Ok(Candidate {
+        doc,
+        pages,
+        doubtful,
+    })
+}
+
+fn objects_after_last_eof(bytes: &[u8]) -> bool {
+    bytes
+        .windows(5)
+        .rposition(|w| w == b"%%EOF")
+        .is_some_and(|at| has_objects(&bytes[at + 5..]))
+}
+
+fn has_objects(bytes: &[u8]) -> bool {
+    bytes.windows(3).enumerate().any(|(i, w)| {
+        w == b"obj"
+            && i > 0
+            && bytes[i - 1].is_ascii_whitespace()
+            && !bytes[..i].ends_with(b"end")
+            && bytes[..i - 1]
+                .iter()
+                .rev()
+                .find(|b| !b.is_ascii_whitespace())
+                .is_some_and(u8::is_ascii_digit)
+    })
+}
+
+fn find(bytes: &[u8], needle: &[u8], from: usize) -> Option<usize> {
+    bytes
+        .get(from..)?
+        .windows(needle.len())
+        .position(|w| w == needle)
+        .map(|p| p + from)
+}
+
+fn fix_stream_lengths(bytes: &[u8]) -> Option<Vec<u8>> {
+    let mut out: Vec<u8> = Vec::new();
+    let mut copied = 0;
+    let mut at = 0;
+    let mut prev = 0;
+    while let Some(kw) = find(bytes, b"stream", at) {
+        at = kw + 6;
+        if kw >= 3 && &bytes[kw - 3..kw] == b"end" {
+            continue;
+        }
+        let mut start = kw + 6;
+        if bytes.get(start) == Some(&b'\r') {
+            start += 1;
+        }
+        if bytes.get(start) == Some(&b'\n') {
+            start += 1;
+        } else if start == kw + 6 {
+            continue;
+        }
+        let Some(end_kw) = find(bytes, b"endstream", start) else {
+            break;
+        };
+        at = end_kw + 9;
+        let mut end = end_kw;
+        if end > start && bytes[end - 1] == b'\n' {
+            end -= 1;
+        }
+        if end > start && bytes[end - 1] == b'\r' {
+            end -= 1;
+        }
+        let region = &bytes[prev..kw];
+        let head_from = prev
+            + region
+                .windows(3)
+                .rposition(|w| w == b"obj")
+                .map_or(0, |p| p + 3);
+        let head = &bytes[head_from..kw];
+        prev = at;
+        let Some(len_at) = head.windows(7).rposition(|w| w == b"/Length") else {
+            continue;
+        };
+        let num_start = head_from + len_at + 7;
+        let digits_from = bytes[num_start..kw]
+            .iter()
+            .position(|b| !b.is_ascii_whitespace())
+            .map_or(num_start, |p| p + num_start);
+        let digits_to = bytes[digits_from..kw]
+            .iter()
+            .position(|b| !b.is_ascii_digit())
+            .map_or(kw, |p| p + digits_from);
+        if digits_to == digits_from {
+            continue;
+        }
+        let after = bytes[digits_to..kw]
+            .iter()
+            .find(|b| !b.is_ascii_whitespace())
+            .copied();
+        if after.is_some_and(|b| b.is_ascii_digit()) {
+            continue;
+        }
+        let declared: usize = std::str::from_utf8(&bytes[digits_from..digits_to])
+            .ok()?
+            .parse()
+            .ok()?;
+        let consistent = start
+            .checked_add(declared)
+            .and_then(|e| bytes.get(e..))
+            .is_some_and(|rest| {
+                rest.iter()
+                    .skip_while(|b| b.is_ascii_whitespace())
+                    .take(9)
+                    .copied()
+                    .eq(b"endstream".iter().copied())
+            });
+        if consistent {
+            continue;
+        }
+        out.extend(&bytes[copied..digits_from]);
+        out.extend((end - start).to_string().as_bytes());
+        copied = digits_to;
+    }
+    if copied == 0 {
+        return None;
+    }
+    out.extend(&bytes[copied..]);
+    Some(out)
+}
+
+fn load(bytes: &[u8]) -> Result<(Document, Vec<ObjectId>)> {
     if !bytes.windows(5).any(|w| w == b"%PDF-") {
         return Err(no_header(bytes));
     }
-    let doc = Document::load_mem(bytes)
-        .map_err(|e| Error::new(format!("Failed to parse PDF document: {e}")))?;
-    if doc.trailer.has(b"Encrypt") || doc.was_encrypted() {
-        return Err(Error::new(ENCRYPTED));
+    let parse_error = |e: lopdf::Error| Error::new(format!("Failed to parse PDF document: {e}"));
+    let patched = fix_stream_lengths(bytes);
+    let source = patched.as_deref().unwrap_or(bytes);
+    let first = Document::load_mem(source)
+        .map_err(parse_error)
+        .and_then(assess);
+    let first = match first {
+        Err(e) if e.message == ENCRYPTED => return Err(e),
+        other => other,
+    };
+    let appended = patched.is_some() || objects_after_last_eof(bytes);
+    let first = match first {
+        Ok(c) if !c.doubtful && !appended => return Ok((c.doc, c.pages)),
+        other => other,
+    };
+    let options = lopdf::LoadOptions {
+        force_reconstruct: true,
+        ..Default::default()
+    };
+    let second = Document::load_mem_with_options(source, options)
+        .map_err(parse_error)
+        .and_then(assess);
+    match (first, second) {
+        (Ok(a), Ok(b)) => {
+            let best = if appended || b.pages.len() > a.pages.len() {
+                b
+            } else {
+                a
+            };
+            Ok((best.doc, best.pages))
+        }
+        (Ok(c), Err(_)) | (Err(_), Ok(c)) => Ok((c.doc, c.pages)),
+        (Err(e), Err(second)) => {
+            if e.message == ENCRYPTED || second.message == ENCRYPTED {
+                return Err(Error::new(ENCRYPTED));
+            }
+            if has_objects(bytes) {
+                Err(e)
+            } else {
+                Err(Error::named(
+                    "TypeError",
+                    "Cannot read properties of undefined (reading 'Pages')",
+                ))
+            }
+        }
     }
-    Ok(doc)
 }
 
 pub fn page_count(bytes: &[u8]) -> Result<usize> {
-    Ok(load(bytes)?.get_pages().len())
+    Ok(load(bytes)?.1.len())
 }
 
 fn inherited(doc: &Document, page: ObjectId, key: &[u8]) -> Option<Object> {
@@ -61,13 +376,12 @@ fn inherited(doc: &Document, page: ObjectId, key: &[u8]) -> Option<Object> {
 }
 
 pub fn copy_pages(bytes: &[u8], pages: &[usize]) -> Result<Vec<u8>> {
-    let mut doc = load(bytes)?;
-    let map = doc.get_pages();
-    let total = map.len();
+    let (mut doc, all) = load(bytes)?;
+    let total = all.len();
     let mut ids = Vec::with_capacity(pages.len());
     for p in pages {
-        let id = *map
-            .get(&(*p as u32 + 1))
+        let id = *all
+            .get(*p)
             .ok_or_else(|| Error::new(format!("Index out of bounds: {p} of {total}")))?;
         ids.push(id);
     }

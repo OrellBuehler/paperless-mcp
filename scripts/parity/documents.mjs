@@ -25,7 +25,7 @@ const input = (name, contents) => {
   return path;
 };
 
-async function makePdf(texts, { size = [300, 300], lines } = {}) {
+async function makePdf(texts, { size = [300, 300], lines, useObjectStreams } = {}) {
   const doc = await PDFDocument.create();
   const font = await doc.embedFont(StandardFonts.Helvetica);
   for (const text of texts) {
@@ -38,7 +38,7 @@ async function makePdf(texts, { size = [300, 300], lines } = {}) {
       }
     } else page.drawText(text, { x: 20, y: 150, size: 12, font });
   }
-  return Buffer.from(await doc.save());
+  return Buffer.from(await doc.save({ useObjectStreams }));
 }
 
 async function mixedPdf() {
@@ -820,23 +820,129 @@ export const cases = [
   ),
 ];
 
+const latin = (buffer) => buffer.toString("latin1");
+const fromLatin = (text) => Buffer.from(text, "latin1");
 const damaged = {
   truncated: three.subarray(0, Math.floor(three.length * 0.6)),
   "header only": Buffer.from("%PDF-1.4\n%%EOF\n"),
-  "wrong startxref": Buffer.from(
-    three.toString("latin1").replace(/startxref\n\d+/, "startxref\n12"),
-    "latin1",
-  ),
-  "no trailer root": Buffer.from(three.toString("latin1").replace("/Root", "/Rxot"), "latin1"),
+  "wrong startxref": fromLatin(latin(three).replace(/startxref\n\d+/, "startxref\n12")),
+  "no trailer root": fromLatin(latin(three).replace("/Root", "/Rxot")),
   "leading junk": Buffer.concat([Buffer.from("junk before the header\n"), three]),
 };
-const damagedExtractDiffers = {
-  truncated:
+const flat = await makePdf(["page one", "page two", "page three"], { useObjectStreams: false });
+const classic = fromLatin(
+  rawPdf([
+    [1, "<< /Type /Catalog /Pages 2 0 R >>"],
+    [
+      2,
+      "<< /Type /Pages /Kids [3 0 R 4 0 R 5 0 R] /Count 3 /MediaBox [0 0 400 400] /Resources << /Font << /F1 6 0 R >> >> >>",
+    ],
+    [3, "<< /Type /Page /Parent 2 0 R /Contents 7 0 R >>"],
+    [4, "<< /Type /Page /Parent 2 0 R /Contents 8 0 R >>"],
+    [5, "<< /Type /Page /Parent 2 0 R /Contents 9 0 R >>"],
+    [6, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"],
+    [7, stream("page one")],
+    [8, stream("page two")],
+    [9, stream("page three")],
+  ]).toString("latin1"),
+);
+const edit = (body, ...steps) =>
+  fromLatin(steps.reduce((text, [from, to]) => text.replace(from, to), latin(body)));
+const recoverable = {
+  "no trailer root (classic)": edit(classic, ["/Root", "/Rxot"]),
+  "no trailer root (flat)": edit(flat, ["/Root", "/Rxot"]),
+  "trailer root points nowhere": edit(three, [/\/Root \d+ 0 R/, "/Root 99 0 R"]),
+  "trailer root points to the page tree": edit(classic, ["/Root 1 0 R", "/Root 2 0 R"]),
+  "trailer root points to a page": edit(classic, ["/Root 1 0 R", "/Root 3 0 R"]),
+  "no trailer at all": edit(classic, [/trailer[\s\S]*$/, ""]),
+  "no xref and no trailer": edit(classic, [/xref\n0 [\s\S]*$/, ""]),
+  "no startxref and no eof": edit(classic, [/startxref\n\d+\n%%EOF\n?$/, ""]),
+  "no eof marker": edit(flat, [/%%EOF\s*$/, ""]),
+  "xref offsets zeroed": edit(classic, [/\d{10} 00000 n/g, "0000000000 00000 n"]),
+  "xref offsets shifted": edit(classic, [
+    /(\d{10}) 00000 n/g,
+    (_, n) => `${String(Number(n) + 7).padStart(10, "0")} 00000 n`,
+  ]),
+  "startxref beyond the file": edit(classic, [/startxref\n\d+/, "startxref\n99999999"]),
+  "xref entry count wrong": edit(classic, [/xref\n0 \d+/, "xref\n0 2"]),
+  "binary junk before the header": Buffer.concat([
+    Buffer.from([0, 255, 254, 1]),
+    Buffer.from("garbage\r\n"),
+    classic,
+  ]),
+  "junk after the last eof": Buffer.concat([classic, Buffer.from("\n\0\0trailing garbage\n")]),
+  "crlf line endings": edit(classic, [/\r?\n/g, "\r\n"]),
+  "cr line endings": edit(classic, [/\r?\n/g, "\r"]),
+  "no endobj": edit(classic, [/endobj/g, ""]),
+  "catalog object renumbered": edit(classic, ["\n1 0 obj", "\n11 0 obj"]),
+  "stream length too short": edit(classic, [/\/Length \d+/g, "/Length 5"]),
+  "stream length too short (flat)": edit(flat, [/\/Length \d+/g, "/Length 5"]),
+  "no page count": edit(classic, [/\/Count \d+/g, ""]),
+  "page count too big": edit(classic, [/\/Count \d+/g, "/Count 99"]),
+  "page count too small": edit(classic, [/\/Count 3/g, "/Count 1"]),
+  "dangling page reference": edit(classic, ["/Kids [3 0 R", "/Kids [33 0 R 3 0 R"]),
+  "missing page object": edit(classic, ["4 0 obj", "44 0 obj"]),
+  "missing content stream": edit(classic, ["9 0 obj", "99 0 obj"]),
+  "missing font object": edit(classic, ["6 0 obj", "66 0 obj"]),
+  "duplicate page reference": edit(classic, [
+    "/Kids [3 0 R 4 0 R 5 0 R]",
+    "/Kids [3 0 R 3 0 R 4 0 R 5 0 R]",
+  ]),
+  "object redefined after the xref": fromLatin(
+    `${latin(classic)}2 0 obj\n<< /Type /Pages /Kids [5 0 R 3 0 R] /Count 2 /MediaBox [0 0 400 400] /Resources << /Font << /F1 6 0 R >> >> >>\nendobj\n`,
+  ),
+  "comment between objects": edit(classic, ["1 0 obj\n", "% a comment line\n1 0 obj\n"]),
+  "binary comment after the header": edit(classic, ["%PDF-1.4\n", "%PDF-1.4\n%\xe2\xe3\xcf\xd3\n"]),
+  "truncated without the last page": flat.subarray(
+    0,
+    latin(flat).lastIndexOf(
+      "endobj",
+      latin(flat).indexOf("/Type /Page", latin(flat).lastIndexOf("/Type /Page")),
+    ),
+  ),
+};
+const refused = {
+  "header only": damaged["header only"],
+  "catalog without a type": edit(classic, ["/Type /Catalog ", ""]),
+  "page tree without a type": edit(classic, ["/Type /Pages ", ""]),
+  "pages without a type": edit(classic, [/\/Type \/Page /g, ""]),
+  "catalog without pages": edit(classic, ["/Pages 2 0 R", ""]),
+  "pages entry is a number": edit(classic, ["/Pages 2 0 R", "/Pages 5"]),
+  "pages entry is an array": edit(classic, ["/Pages 2 0 R", "/Pages [2 0 R]"]),
+  "page tree without kids": edit(classic, ["/Kids [3 0 R 4 0 R 5 0 R]", ""]),
+  "kids is a dictionary": edit(classic, ["/Kids [3 0 R 4 0 R 5 0 R]", "/Kids << >>"]),
+  "page tree contains itself": edit(classic, ["/Kids [", "/Kids [2 0 R "]),
+  "empty kids": edit(classic, ["/Kids [3 0 R 4 0 R 5 0 R]", "/Kids []"]),
+};
+const lenient = {
+  truncated: [
+    damaged.truncated,
     "pdf-lib reports its own parser position in the error text (line, column, offset); the Rust helper reports lopdf's error",
-  "header only":
-    "pdf-lib fails with a TypeError reading 'Pages' of an undefined catalog; the Rust helper reports lopdf's xref error",
-  "no trailer root":
-    "pdf-lib finds the catalog without a trailer /Root entry; the Rust helper reports a document without pages",
+  ],
+  "truncated in an object stream": [
+    edit(three, [/endstream/g, ""]),
+    "pdf-lib finds no catalog because the object stream is unreadable and says so with a TypeError; the Rust helper reports lopdf's parse error",
+  ],
+  "truncated classic file": [
+    classic.subarray(0, Math.floor(classic.length * 0.6)),
+    "pdf-lib refuses a file cut inside an object with its own parser position in the text; the Rust helper recovers the complete pages instead",
+  ],
+  "truncated inside the trailer": [
+    flat.subarray(0, latin(flat).indexOf("trailer") + 10),
+    "pdf-lib refuses a trailer cut in half; the Rust helper recovers all pages instead",
+  ],
+  "cut at the startxref keyword": [
+    flat.subarray(0, latin(flat).indexOf("startxref") + 9),
+    "pdf-lib fails to parse the missing startxref offset; the Rust helper recovers all pages instead",
+  ],
+  "cut in half": [
+    flat.subarray(0, Math.floor(flat.length / 2)),
+    "pdf-lib refuses a file cut inside an object with its own parser position in the text; the Rust helper recovers the complete pages instead",
+  ],
+  "header without a version": [
+    edit(classic, ["%PDF-1.4", "%PDF-"]),
+    "pdf-lib fails to parse the version number; the Rust helper does not need it",
+  ],
 };
 for (const [label, body] of Object.entries(damaged)) {
   cases.push(
@@ -844,19 +950,26 @@ for (const [label, body] of Object.entries(damaged)) {
       label: `damaged pdf: ${label}`,
     }),
   );
-  if (label in damagedExtractDiffers)
-    cases.push(
-      tool(
-        "extract_document_pages",
-        { id: 5, pages: [1], output_path: out(`damaged-${label.replace(/\W+/g, "-")}.pdf`) },
-        download(5, pdf(body)),
-        {
-          label: `damaged pdf: ${label}`,
-          transports: ["stdio"],
-          known: damagedExtractDiffers[label],
-        },
-      ),
-    );
+}
+for (const [label, body] of Object.entries(refused)) {
+  cases.push(
+    tool(
+      "extract_document_pages",
+      { id: 5, pages: [1], output_path: out(`refused-${label.replace(/\W+/g, "-")}.pdf`) },
+      download(5, pdf(body)),
+      { label: `damaged pdf refused like pdf-lib: ${label}`, transports: ["stdio"] },
+    ),
+  );
+}
+for (const [label, [body, known]] of Object.entries(lenient)) {
+  cases.push(
+    tool(
+      "extract_document_pages",
+      { id: 5, pages: [1], output_path: out(`lenient-${label.replace(/\W+/g, "-")}.pdf`) },
+      download(5, pdf(body)),
+      { label: `damaged pdf: ${label}`, transports: ["stdio"], known },
+    ),
+  );
 }
 
 cases.push(
@@ -1003,6 +1116,12 @@ export async function suite(h, module) {
     ["document without pages", { pages: [1] }, await makePdf([])],
     ["damaged: wrong startxref", { pages: [3, 1] }, damaged["wrong startxref"]],
     ["damaged: leading junk", { pages: [2] }, damaged["leading junk"]],
+    ["damaged: no trailer root", { pages: [3, 1] }, damaged["no trailer root"]],
+    ...Object.entries(recoverable).map(([label, body]) => [
+      `recovered: ${label}`,
+      { pages: [1, 2] },
+      body,
+    ]),
     ["plain fixture", { pages: [2, 3] }, readFileSync(join(fixtureDir, "plain.pdf"))],
     ["original flag", { pages: [1], original: true }, three, "?original=true"],
     ["original false", { pages: [2], original: false }, three, "?original=false"],
