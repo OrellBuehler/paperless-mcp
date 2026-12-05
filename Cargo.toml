@@ -1,0 +1,44 @@
+[package]
+name = "paperless-mcp"
+version = "1.9.0"
+edition = "2021"
+rust-version = "1.89"
+license = "MIT"
+description = "Model Context Protocol server for Paperless-ngx"
+
+[dependencies]
+rmcp = { version = "3.12", default-features = false, features = ["server", "transport-io", "transport-streamable-http-server"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "io-std", "io-util", "fs", "sync", "time", "net", "signal"] }
+tokio-util = { version = "0.7", features = ["io"] }
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
+http-body-util = "0.1"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "gzip", "deflate", "http2", "stream", "multipart"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+futures-util = { version = "0.3.34", default-features = false, features = ["alloc"] }
+http = "1"
+base64 = "0.22"
+url = "2"
+sha2 = "0.10"
+rand = "0.9"
+aes-gcm = "0.10"
+scrypt = { version = "0.11", default-features = false }
+hex = "0.4"
+indexmap = "2"
+rusqlite = { version = "0.43", features = ["bundled"] }
+sqlite-vec = "=0.1.9"
+lopdf = "0.47"
+pdf-inspector = "1.27"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+
+[dev-dependencies]
+wiremock = "0.6"
+tempfile = "3"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"
