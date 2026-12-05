@@ -70,7 +70,6 @@ fn sorted_known() -> Vec<String> {
 }
 
 #[tokio::test]
-#[ignore = "needs the tool modules that are still stubs: remove when all modules are ported"]
 async fn local_file_tools_are_registered_over_stdio() {
     let conn = connect(&[]).await;
     for tool in FILE_TOOLS {
@@ -79,7 +78,6 @@ async fn local_file_tools_are_registered_over_stdio() {
 }
 
 #[tokio::test]
-#[ignore = "needs the tool modules that are still stubs: remove when all modules are ported"]
 async fn local_file_tools_are_not_registered_over_the_http_transport() {
     let conn = connect(&[("MCP_TRANSPORT", "http")]).await;
     let present: Vec<&String> = conn
@@ -127,7 +125,6 @@ fn local_file_tools_cover_every_tool_that_reads_or_writes_the_local_disk() {
 }
 
 #[tokio::test]
-#[ignore = "needs the tool modules that are still stubs: remove when all modules are ported"]
 async fn classifies_every_registered_tool_and_has_no_stale_entries() {
     let conn = connect(&[]).await;
     assert_eq!(conn.names, sorted_known());
@@ -202,7 +199,6 @@ async fn hides_the_manual_workflow_and_version_merge_tools_in_read_only_mode() {
 }
 
 #[tokio::test]
-#[ignore = "needs the tool modules that are still stubs: remove when all modules are ported"]
 async fn registers_run_workflow_with_the_automation_group_and_merge_as_versions_with_documents() {
     let conn = connect(&[("PAPERLESS_TOOLSETS", "automation")]).await;
     assert!(conn.has("run_workflow"));
@@ -242,7 +238,6 @@ fn text(v: &Value) -> &str {
 }
 
 #[tokio::test]
-#[ignore = "needs the tool modules that are still stubs: remove when all modules are ported"]
 async fn exposes_the_new_filters_and_fields_in_the_input_schemas() {
     let conn = connect(&[]).await;
     let list_documents = conn.props("list_documents");
@@ -302,7 +297,6 @@ async fn keeps_sync_embeddings_admin_only() {
 }
 
 #[tokio::test]
-#[ignore = "needs the tool modules that are still stubs: remove when all modules are ported"]
 async fn paperless_read_only_registers_only_read_only_tools() {
     let conn = connect(&[("PAPERLESS_READ_ONLY", "true")]).await;
     let mut expected: Vec<String> = annotations::known_names()
@@ -320,7 +314,6 @@ async fn paperless_read_only_registers_only_read_only_tools() {
 }
 
 #[tokio::test]
-#[ignore = "needs the tool modules that are still stubs: remove when all modules are ported"]
 async fn paperless_toolsets_limits_the_registered_groups() {
     let conn = connect(&[("PAPERLESS_TOOLSETS", "system, search")]).await;
     assert!(conn.has("get_config"));
@@ -406,7 +399,6 @@ async fn check_tool_selection_fails_when_the_read_only_and_disabled_filters_leav
 }
 
 #[tokio::test]
-#[ignore = "needs the tool modules that are still stubs: remove when all modules are ported"]
 async fn check_tool_selection_passes_when_the_filters_leave_at_least_one_tool() {
     let env = env_with(&[
         ("PAPERLESS_TOOLSETS", "automation"),

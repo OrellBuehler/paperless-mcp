@@ -124,7 +124,6 @@ async fn upload_from_url_calls_client_upload() {
 }
 
 #[tokio::test]
-#[ignore = "needs the tool modules that are still stubs: remove when all modules are ported"]
 async fn process_inbox_queries_documents_via_client_fetch() {
     let env = Env::new().await;
     env.mock_json(

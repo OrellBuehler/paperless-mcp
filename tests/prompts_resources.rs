@@ -105,7 +105,6 @@ async fn rejects_invalid_arguments() {
 }
 
 #[tokio::test]
-#[ignore = "needs the tool modules that are still stubs: remove when all modules are ported"]
 async fn only_references_tools_that_exist() {
     let env = Env::with(&[
         ("PAPERLESS_TOKEN", "admin-token"),
