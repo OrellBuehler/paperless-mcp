@@ -101,8 +101,8 @@ impl Shared {
 
 pub struct Built {
     pub registry: Registry,
-    tools: Vec<Tool>,
-    prompts: Vec<Prompt>,
+    pub tools: Vec<Tool>,
+    pub prompts: Vec<Prompt>,
     resources: Vec<Resource>,
     templates: Vec<ResourceTemplate>,
 }
