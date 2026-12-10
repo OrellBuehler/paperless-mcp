@@ -1,0 +1,53 @@
+# Operations of the pinned Paperless-ngx spec (paperless-openapi.yaml) that no tool calls.
+# A line is `[METHOD ]path` as `METHOD /api/...`; `*` matches anything. Every spec operation
+# without a tool must match a line in [out of scope] or [not covered yet].
+
+[out of scope]
+# PUT duplicates the PATCH the update tools send.
+PUT /api/*
+# No delete tools by design (CLAUDE.md, Conventions): the document lifecycle is the exception.
+DELETE /api/*
+# Authentication, TOTP, social accounts and token minting: never exposed to agents.
+POST /api/token/
+GET /api/oauth/callback/
+*/api/profile/totp/
+GET /api/profile/social_account_providers/
+POST /api/profile/disconnect_social_account/
+POST /api/profile/generate_auth_token/
+POST /api/users/{id}/deactivate_totp/
+PATCH /api/profile/
+# Bulk delete of documents: delete_document and empty_trash cover the lifecycle.
+POST /api/documents/delete/
+# Binary preview, like the thumbnail it duplicates.
+GET /api/documents/{id}/preview/
+
+[not covered yet]
+GET /api/config/{id}/
+GET /api/processed_mail/{id}/
+POST /api/processed_mail/bulk_delete/
+GET /api/tasks/{id}/
+POST /api/documents/chat/
+POST /api/ui_settings/
+GET /api/workflow_actions/
+GET /api/workflow_actions/{id}/
+POST /api/workflow_actions/
+PATCH /api/workflow_actions/{id}/
+GET /api/workflow_triggers/
+GET /api/workflow_triggers/{id}/
+POST /api/workflow_triggers/
+PATCH /api/workflow_triggers/{id}/
+
+[unchecked tools]
+
+[ignored requests]
+POST /api/embed
+
+[no api calls]
+embedding_status
+
+[spec gaps]
+# The spec is generated at API version 10 and the client pins 9: list_tasks sends the v9 filters here.
+list_tasks: GET /api/tasks/ has no query parameter task_name
+list_tasks: GET /api/tasks/ has no query parameter type
+# Real finding: this endpoint is deprecated in favour of POST /api/documents/email/ (email_documents).
+email_document: POST /api/documents/{id}/email/ is deprecated

@@ -408,3 +408,8 @@ async fn check_tool_selection_passes_when_the_filters_leave_at_least_one_tool() 
     .await;
     assert!(check_tool_selection(env.ctx()).is_ok());
 }
+
+#[test]
+fn logs_every_tool_for_the_api_contract_check() {
+    common::log_tools(&sorted_known());
+}

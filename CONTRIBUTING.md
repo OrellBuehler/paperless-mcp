@@ -25,7 +25,7 @@ CI runs these on every pull request, and all must pass:
 cargo fmt --check
 cargo clippy --all-targets -- -D warnings
 cargo test
-node --test scripts/
+node --test scripts/*.test.mjs
 ```
 
 CI also builds the binaries for all five platforms and the Docker image, and pull requests that touch tool endpoints run the API drift check against the latest Paperless-ngx image. Workflows on a first pull request from a fork wait for a maintainer to approve them, so run the checks locally first.

@@ -561,7 +561,14 @@ claude mcp add paperless --scope user \
 
 ### Regenerating the API spec
 
-`paperless-openapi.yaml` is the Paperless-ngx OpenAPI schema used as a reference when building tools. Pull a fresh copy straight from a running instance (no Docker needed):
+`paperless-openapi.yaml` is the Paperless-ngx OpenAPI schema used as a reference when building tools; `paperless-openapi.version` names the release it belongs to, and CI checks the two agree. To move to a release (boots it with Docker, then check the tools against it):
+
+```bash
+scripts/update-openapi.sh 3.5.1
+scripts/check-api.sh
+```
+
+Or pull a copy straight from a running instance (no Docker needed, does not change the pinned version):
 
 ```bash
 PAPERLESS_URL=https://your-paperless-instance.example.com \
@@ -579,7 +586,7 @@ This fetches `GET /api/schema/` and overwrites `paperless-openapi.yaml`. Run it 
 - reports changed parameters and fields of the endpoints in use, new endpoints without a tool, and a changed API version, compared with the committed `paperless-openapi.yaml`,
 - runs the live smoke test (`tests/live.rs`) against the instance, once with the pinned API version and once with the server default.
 
-Any drift opens or updates an issue labelled `api-drift`, which closes itself once a run is clean. To accept a new schema as the baseline, download the `paperless-openapi` artifact from the run and commit it as `paperless-openapi.yaml`.
+Any drift, or a Paperless-ngx release newer than `paperless-openapi.version`, opens or updates the one issue labelled `api-drift`, which closes itself once a run is clean. To accept a new release as the baseline, run `scripts/update-openapi.sh <version>` as above. Every push also runs the contract check (`scripts/check-api.sh`), which compares the requests the tools make in the tests with the pinned spec and `api-scope.txt`.
 
 Run the same checks locally:
 
