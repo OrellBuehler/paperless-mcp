@@ -89,9 +89,8 @@ impl Fixture {
             Value::Object(m) => Some(m),
             _ => None,
         };
-        build_registry(self.shared.ctx_for(token))
-            .call(name, args)
-            .await
+        let registry = build_registry(self.shared.ctx_for(token));
+        self.env.logged(name, registry.call(name, args)).await
     }
 }
 

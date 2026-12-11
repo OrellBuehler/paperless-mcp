@@ -13,6 +13,8 @@ name: API drift
       - .github/workflows/api-drift.yml
       - scripts/api-drift.mjs
       - scripts/update-openapi.sh
+      - scripts/paperless-container.sh
+      - paperless-openapi.version
       - scripts/yaml.mjs
       - tests/live.rs
       - src/**/*.rs
@@ -33,11 +35,6 @@ jobs:
     defaults:
       run:
         shell: bash
-    services:
-      redis:
-        image: redis:8
-        ports:
-          - 6379:6379
     env:
       IMAGE_TAG: ${{ inputs.image_tag || 'latest' }}
       PAPERLESS_LIVE_URL: http://localhost:8000
@@ -50,32 +47,28 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: cargo +stable build --locked --tests
 
+      - name: Latest release
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          latest=$(gh release view -R paperless-ngx/paperless-ngx --json tagName -q .tagName)
+          latest="${latest#v}"
+          pinned=$(tr -d '[:space:]' < paperless-openapi.version)
+          newer=false
+          if [ "$latest" != "$pinned" ] && [ "$(printf '%s\n%s\n' "$pinned" "$latest" | sort -V | tail -n 1)" = "$latest" ]; then
+            newer=true
+          fi
+          echo "latest=$latest" >> "$GITHUB_OUTPUT"
+          echo "pinned=$pinned" >> "$GITHUB_OUTPUT"
+          echo "newer=$newer" >> "$GITHUB_OUTPUT"
+
       - name: Start Paperless-ngx
         run: |
-          image="ghcr.io/paperless-ngx/paperless-ngx:$IMAGE_TAG"
-          docker pull -q "$image"
-          docker run -d --name paperless --network host \
-            -e PAPERLESS_REDIS=redis://localhost:6379 \
-            -e PAPERLESS_SECRET_KEY=api-drift-check \
-            -e PAPERLESS_ADMIN_USER=admin \
-            -e PAPERLESS_ADMIN_PASSWORD=api-drift-check \
-            "$image"
-          token=""
-          for _ in $(seq 1 90); do
-            token=$(curl -fsS -X POST -H "Content-Type: application/json" \
-              -d '{"username":"admin","password":"api-drift-check"}' \
-              "$PAPERLESS_LIVE_URL/api/token/" 2>/dev/null | jq -r '.token // empty') || true
-            [ -n "$token" ] && break
-            sleep 5
-          done
-          if [ -z "$token" ]; then
-            echo "Paperless-ngx did not come up" >&2
-            docker logs --tail 200 paperless >&2
-            exit 1
-          fi
+          token=$(scripts/paperless-container.sh start "$IMAGE_TAG")
           echo "::add-mask::$token"
           echo "PAPERLESS_LIVE_TOKEN=$token" >> "$GITHUB_ENV"
-          version=$(docker inspect -f '{{ index .Config.Labels "org.opencontainers.image.version" }}' "$image")
+          version=$(scripts/paperless-container.sh version)
           echo "PAPERLESS_VERSION=${version:-unknown}" >> "$GITHUB_ENV"
 
       - name: Fetch live schema
@@ -111,11 +104,20 @@ jobs:
         env:
           SCHEMA: ${{ steps.schema.outcome }}
           DRIFT: ${{ steps.schema.outputs.drift }}
+          NEWER: ${{ steps.release.outputs.newer }}
+          LATEST: ${{ steps.release.outputs.latest }}
+          PINNED: ${{ steps.release.outputs.pinned }}
           LIVE: ${{ steps.live.outcome }}
           LIVE_DEFAULT: ${{ steps.live_default.outcome }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           {
+            if [ "$NEWER" = true ]; then
+              echo "The tools are pinned to Paperless-ngx $PINNED; the latest release is $LATEST."
+              echo
+              echo "To move to it: \`scripts/update-openapi.sh $LATEST\` (needs Docker; prints what changed for the endpoints the tools use), then \`scripts/check-api.sh\`: give every new operation a tool or a line in \`api-scope.txt\` and adapt the tools whose endpoints changed."
+              echo
+            fi
             if [ -f out/drift.md ]; then cat out/drift.md; else echo "# Paperless-ngx API drift report"; echo; echo "The schema comparison did not run."; fi
             echo
             echo "## Live smoke test"
@@ -145,6 +147,7 @@ jobs:
           if [ "$SCHEMA" != success ] || [ "$LIVE" != success ] || [ "$LIVE_DEFAULT" != success ]; then failed=true; fi
           open=$failed
           [ "$DRIFT" = true ] && open=true
+          [ "$NEWER" = true ] && open=true
           echo "failed=$failed" >> "$GITHUB_OUTPUT"
           echo "open=$open" >> "$GITHUB_OUTPUT"
 
@@ -167,23 +170,25 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           OPEN: ${{ steps.report.outputs.open }}
+          LATEST: ${{ steps.release.outputs.latest }}
+          PINNED: ${{ steps.release.outputs.pinned }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           number=$(gh issue list --label api-drift --state open --json number --jq '.[0].number // empty' || true)
           if [ "$OPEN" != true ]; then
             if [ -n "$number" ]; then
-              gh issue close "$number" --comment "No drift against Paperless-ngx $PAPERLESS_VERSION in $RUN_URL."
+              gh issue close "$number" --comment "No drift against Paperless-ngx $PAPERLESS_VERSION, and the pin ($PINNED) is the latest release: $RUN_URL"
             fi
             exit 0
           fi
           if [ -z "$number" ]; then
             gh label create api-drift --color d93f0b --description "Paperless-ngx API changed" --force
-            gh issue create --title "Paperless-ngx API drift" --label api-drift --body-file out/issue.md
+            gh issue create --title "Paperless-ngx API drift ($PINNED → $LATEST)" --label api-drift --body-file out/issue.md
             exit 0
           fi
           gh issue view "$number" --json body --jq .body | grep -v '^\[Workflow run\]' > out/previous.md || true
           if ! grep -v '^\[Workflow run\]' out/issue.md | diff -q -B - out/previous.md >/dev/null; then
-            gh issue edit "$number" --body-file out/issue.md
+            gh issue edit "$number" --title "Paperless-ngx API drift ($PINNED → $LATEST)" --body-file out/issue.md
             gh issue comment "$number" --body "The report changed (Paperless-ngx $PAPERLESS_VERSION): $RUN_URL"
           fi
 

@@ -14,9 +14,11 @@ cargo test                                   # all unit and integration tests
 cargo fmt --check                            # cargo fmt to fix
 cargo clippy --all-targets -- -D warnings
 scripts/check-npm-package.sh                 # needs binaries/linux-x64/paperless-mcp (see below)
-node --test scripts/                         # api-drift and yaml parser tests
+node --test scripts/*.test.mjs               # api-drift and yaml parser tests
+scripts/check-api.sh                         # tests with request logging, then the contract check against the pinned spec
+scripts/update-openapi.sh [version]          # pin the schema of a Paperless-ngx release (boots it with Docker)
+scripts/check-openapi.sh                     # verify paperless-openapi.yaml is the schema of the pinned version (Docker)
 node scripts/api-drift.mjs                   # tool endpoints vs. paperless-openapi.yaml (--latest <schema> diffs against another schema)
-bash scripts/update-openapi.sh               # refetch paperless-openapi.yaml from a live instance (needs PAPERLESS_URL + PAPERLESS_TOKEN)
 cargo test --test live                       # smoke test against a throwaway instance (needs PAPERLESS_LIVE_URL + PAPERLESS_LIVE_TOKEN; skips otherwise)
 ```
 
@@ -27,9 +29,17 @@ cargo test --test core_tools
 cargo test --test core_tools update_correspondent
 ```
 
-CI (`.github/workflows/ci.yml`) runs fmt, clippy, test, a build of all five targets (`build.yml`, a reusable workflow also used by `publish.yml`) and `scripts/check-npm-package.sh`. The same three gates run locally on every commit via [prek](https://github.com/j178/prek) hooks (`.pre-commit-config.yaml`); run `prek install` once per clone. Run fmt, clippy and test locally before committing.
+CI (`.github/workflows/ci.yml`) runs fmt, clippy, test, the script tests, the API contract check, the pinned-spec check (`spec` job), a build of all five targets (`build.yml`, a reusable workflow also used by `publish.yml`) and `scripts/check-npm-package.sh`. The same three gates run locally on every commit via [prek](https://github.com/j178/prek) hooks (`.pre-commit-config.yaml`); run `prek install` once per clone. Run fmt, clippy and test locally before committing.
 
 `.github/workflows/api-drift.yml` (weekly, manual, and on PRs touching its inputs) boots the latest Paperless-ngx image and runs `scripts/api-drift.mjs` against its schema plus `cargo test --test live` against the instance; drift opens an `api-drift` issue. The scripts are dependency-free Node (`scripts/yaml.mjs` is a small YAML reader for the schema). The script finds endpoints by scanning `src/**/*.rs` for string literals starting with `/api/` and reading the method from the `client.get/post/patch/put/delete/fetch/download/upload` call around them (a `let` bound path or `Init` is followed to its use), so keep paths as literals in the call; one passed through other functions is only checked for existence, not method. When a new tool can be exercised on an empty instance, add it to `tests/live.rs`.
+
+## API coverage and drift
+
+- With `PAPERLESS_ENDPOINT_LOG` set, the test harness (`Env::call`) logs every request a tool makes. `scripts/api-contract.mjs` matches that log against `paperless-openapi.yaml` and fails for a request that is not in the spec, a deprecated operation, a query parameter the spec does not list, a tool no test calls, and a spec operation that has neither a tool nor a line in `api-scope.txt`. CI runs it after the tests; locally run `scripts/check-api.sh`. `tests/api_contract.rs` calls the tools that have no dedicated mock test with schema-derived arguments so they show up in the log; add a tool there (or give it a real test) when you add one.
+- `api-scope.txt` accounts for every operation without a tool: `[out of scope]` and `[not covered yet]` (the backlog; remove a line when a tool covers it). A line is `METHOD /api/path`, `*` matches anything, the first matching rule wins and a rule that matches nothing fails. `[unchecked tools]` names tools whose endpoints the caller chooses, `[ignored requests]` requests that are not Paperless (embedding providers), `[no api calls]` tools that never call Paperless. `[spec gaps]` holds the exact problem lines that are the spec's fault or known and accepted (the spec is API version 10, the client pins 9). Stale lines fail.
+- `paperless-openapi.version` is the Paperless-ngx release the spec belongs to. The `spec` job in CI boots that image (`scripts/paperless-container.sh`) and fails when `paperless-openapi.yaml` differs from its `/api/schema/`, so the file is never hand-edited.
+- `api-drift.yml` runs weekly and on demand: it compares the pinned spec with the schema of the latest image (`scripts/api-drift.mjs`) and runs the live smoke tests. It opens or updates the one `api-drift` issue when a newer release than `paperless-openapi.version` exists, or the endpoints the tools use changed, or a smoke test fails, and closes it when none of that holds.
+- To move to a new release: `scripts/update-openapi.sh [version]` (needs Docker; prints what changed for the endpoints the tools use), then `scripts/check-api.sh`, give every new operation a tool or a line in `api-scope.txt` and adapt the tools whose endpoints changed.
 
 ## Disk hygiene
 
@@ -76,7 +86,7 @@ In http mode, **admin-gated tools check the session token against the admin toke
 - **Don't add comments or docstrings** unless they already exist in the file you're editing (per global preference).
 - **Scope is intentionally read + create + update.** Saved views, users/groups, workflows, custom fields, mail accounts/rules, and share links have no delete tools by design; don't add them. Update tools for organization objects accept `owner` and `set_permissions` (`{ view, change }` -> `{ users, groups }`) for sharing. Document lifecycle is the exception: `delete_document`, `delete_document_version`, and `empty_trash` exist because deleting documents is already in scope.
 - **Keep the GitHub Pages site in sync.** `site/index.html` (deployed by `.github/workflows/pages.yml`) lists every tool, prompt and resource, the headline features and the downloads. When adding, renaming or removing tools or user-facing features, update its catalog counts/entries and feature cards in the same change.
-- `paperless-openapi.yaml` is the reference schema for what endpoints/fields exist; consult it when adding tools rather than guessing field names. It is the baseline of the API drift check and was last taken from Paperless-ngx 3.5.1; refresh it from the `paperless-openapi` artifact of a drift run (or `scripts/update-openapi.sh` against an instance on the latest release, since the file only documents the version it was fetched from). `scripts/api-drift.test.mjs` fails if a tool calls an endpoint the file lacks. It is generated at the server's default API version (10), while the client pins 9, so v10-only shapes (paginated tasks, saved views without `show_on_dashboard`) are expected there. Upstream `src/documents/views.py` / `serialisers.py` is the source of truth, and request schemas can be drf-spectacular artifacts rather than reality.
+- `paperless-openapi.yaml` is the reference schema for what endpoints/fields exist; consult it when adding tools rather than guessing field names. It is the baseline of the API drift check and belongs to the release in `paperless-openapi.version` (currently 3.5.1); move it with `scripts/update-openapi.sh <version>`, never by hand. `scripts/api-drift.test.mjs` fails if a tool calls an endpoint the file lacks. It is generated at the server's default API version (10), while the client pins 9, so v10-only shapes (paginated tasks, saved views without `show_on_dashboard`) are expected there. Upstream `src/documents/views.py` / `serialisers.py` is the source of truth, and request schemas can be drf-spectacular artifacts rather than reality.
 
 ## Tests
 

@@ -81,7 +81,25 @@ impl Env {
             Value::Object(map) => Some(map),
             _ => None,
         };
-        self.registry().call(name, args).await
+        self.logged(name, self.registry().call(name, args)).await
+    }
+
+    pub async fn logged(
+        &self,
+        name: &str,
+        call: impl std::future::Future<Output = Outcome>,
+    ) -> Outcome {
+        let Some(log) = std::env::var_os("PAPERLESS_ENDPOINT_LOG") else {
+            return call.await;
+        };
+        let before = self.requests().await.len();
+        let outcome = call.await;
+        let mut lines = String::new();
+        for r in &self.requests().await[before..] {
+            lines += &format!("{name}\t{}\t{}\t{}\n", r.method, r.path, r.raw_query);
+        }
+        append(&log, &lines);
+        outcome
     }
 
     pub async fn mock_json(&self, verb: &str, route: &str, status: u16, body: Value) {
@@ -146,6 +164,27 @@ impl Request {
 
     pub fn json(&self) -> Value {
         serde_json::from_str(&self.body).unwrap_or(Value::Null)
+    }
+}
+
+fn append(log: &std::ffi::OsStr, lines: &str) {
+    use std::io::Write;
+    if let Some(dir) = std::path::Path::new(log).parent() {
+        std::fs::create_dir_all(dir).unwrap();
+    }
+    std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(log)
+        .unwrap()
+        .write_all(lines.as_bytes())
+        .unwrap();
+}
+
+pub fn log_tools(names: &[String]) {
+    if let Some(log) = std::env::var_os("PAPERLESS_ENDPOINT_LOG") {
+        let lines: String = names.iter().map(|n| format!("{n}\t\t\t\n")).collect();
+        append(&log, &lines);
     }
 }
 
