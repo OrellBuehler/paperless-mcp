@@ -598,6 +598,13 @@ PAPERLESS_LIVE_URL=http://localhost:8000 PAPERLESS_LIVE_TOKEN=... cargo test --t
 
 The live test creates and deletes objects, so point it at a throwaway instance.
 
+### Releasing
+
+Run Actions > Publish > Run workflow with the version (or `gh workflow run publish.yml -f version=X.Y.Z`).
+It builds, publishes to npm, pushes the Docker image, creates the tag and GitHub release, and smoke-tests the published
+package; `dry_run` stops before publishing. The version committed in `Cargo.toml`, `Cargo.lock` and `package.json`
+is a `0.0.0` placeholder, stamped at build time by `scripts/set-version.sh`.
+
 ## License
 
 [MIT](LICENSE)

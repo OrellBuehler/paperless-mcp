@@ -1,23 +1,84 @@
 name: Publish
 
 on:
-  push:
-    tags: ["v*"]
+  release:
+    types: [published]
   workflow_dispatch:
+    inputs:
+      version:
+        description: Version to release, X.Y.Z without a leading v
+        required: true
+        type: string
+      dry_run:
+        description: Build, test and pack only; do not publish or release
+        type: boolean
+        default: false
 
 permissions:
   contents: read
-  id-token: write
+
+concurrency:
+  group: publish
+  cancel-in-progress: false
 
 jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.resolve.outputs.version }}
+      dry_run: ${{ steps.resolve.outputs.dry_run }}
+    steps:
+      - name: Resolve version
+        id: resolve
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          INPUT_VERSION: ${{ inputs.version }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          if [ "$EVENT" = "release" ]; then
+            version=${TAG#v}
+            dry=false
+          else
+            version=$INPUT_VERSION
+            dry=$DRY_RUN
+          fi
+          if ! [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "invalid version '$version', expected X.Y.Z" >&2
+            exit 1
+          fi
+          if [ "$EVENT" = "workflow_dispatch" ] && [ "$dry" != "true" ]; then
+            if [ "$REF" != "refs/heads/main" ]; then
+              echo "releases run from main, not $REF" >&2
+              exit 1
+            fi
+            if gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/v$version" --jq '.[].ref' | grep -qx "refs/tags/v$version"; then
+              echo "tag v$version already exists" >&2
+              exit 1
+            fi
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "dry_run=$dry" >> "$GITHUB_OUTPUT"
+
   build:
+    needs: prepare
     permissions:
       contents: read
     uses: ./.github/workflows/build.yml
+    with:
+      version: ${{ needs.prepare.outputs.version }}
 
   publish:
-    needs: build
+    needs: [prepare, build]
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      DRY_RUN: ${{ needs.prepare.outputs.dry_run }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -41,52 +102,118 @@ jobs:
           done
           chmod +x binaries/*/paperless-mcp*
           find binaries -type f
+      - run: scripts/set-version.sh "$VERSION"
       - run: rustup toolchain install stable --profile minimal --no-self-update
       - run: cargo +stable test --locked
       - run: scripts/check-npm-package.sh
-      - name: Check if version already published
-        id: published
+      - name: Dry run
+        if: env.DRY_RUN == 'true'
+        run: |
+          npm publish --dry-run
+          npm pack --pack-destination "$RUNNER_TEMP"
+          node scripts/smoke-test.mjs "$(ls "$RUNNER_TEMP"/*.tgz)" "$VERSION"
+      - name: Publish to npm
+        if: env.DRY_RUN != 'true'
         run: |
           name=$(node -p "require('./package.json').name")
-          version=$(node -p "require('./package.json').version")
-          if npm view "$name@$version" version >/dev/null 2>&1; then
-            echo "$name@$version already published, skipping."
-            echo "skip=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "skip=false" >> "$GITHUB_OUTPUT"
+          published() { npm view "$name@$VERSION" version >/dev/null 2>&1; }
+          for attempt in 1 2 3 4 5; do
+            if published; then
+              echo "$name@$VERSION is on the registry."
+              exit 0
+            fi
+            echo "publish attempt $attempt"
+            npm publish --provenance && exit 0
+            [ "$attempt" -lt 5 ] && sleep 30
+          done
+          if published; then
+            echo "$name@$VERSION is on the registry."
+            exit 0
           fi
-      - name: Publish to npm
-        if: steps.published.outputs.skip == 'false'
-        run: npm publish
+          echo "publish failed after 5 attempts" >&2
+          exit 1
+
+  smoke:
+    if: needs.prepare.outputs.dry_run != 'true'
+    needs: [prepare, publish]
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    permissions:
+      contents: read
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - name: Wait for the registry
+        shell: bash
+        run: |
+          name=$(node -p "require('./package.json').name")
+          for _ in $(seq 40); do
+            npm view "$name@$VERSION" version >/dev/null 2>&1 && exit 0
+            sleep 15
+          done
+          echo "$name@$VERSION not visible on the registry after 10 minutes" >&2
+          exit 1
+      - name: Smoke test
+        shell: bash
+        run: node scripts/smoke-test.mjs "$(node -p "require('./package.json').name")@$VERSION" "$VERSION"
+
+  docker:
+    needs: [prepare, publish]
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/docker-publish.yml
+    with:
+      version: ${{ needs.prepare.outputs.version }}
+      dry_run: ${{ needs.prepare.outputs.dry_run == 'true' }}
 
   release:
-    if: github.ref_type == 'tag'
-    needs: publish
+    if: needs.prepare.outputs.dry_run != 'true'
+    needs: [prepare, publish]
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: v${{ needs.prepare.outputs.version }}
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: artifacts
           pattern: binary-*
-      - name: Create the release with binaries
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GH_REPO: ${{ github.repository }}
-          TAG: ${{ github.ref_name }}
+      - name: Collect assets
         run: |
+          bin=${GH_REPO##*/}
           mkdir assets
           for dir in artifacts/binary-*; do
             platform=${dir##*/binary-}
             for file in "$dir"/*; do
               case "$file" in
-                *.exe) cp "$file" "assets/paperless-mcp-$platform.exe" ;;
-                *) cp "$file" "assets/paperless-mcp-$platform" ;;
+                *.exe) cp "$file" "assets/$bin-$platform.exe" ;;
+                *) cp "$file" "assets/$bin-$platform" ;;
               esac
             done
           done
-          (cd assets && sha256sum paperless-mcp-* > SHA256SUMS && cat SHA256SUMS)
-          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --draft --verify-tag --title "$TAG" --generate-notes
+          (cd assets && sha256sum "$bin"-* > SHA256SUMS && cat SHA256SUMS)
+      - name: Create the release
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --draft --target "$GITHUB_SHA" --title "$TAG" --generate-notes
           gh release upload "$TAG" assets/* --clobber
           gh release edit "$TAG" --draft=false --latest
+      - name: Attach binaries to the release
+        if: github.event_name == 'release'
+        run: |
+          if [ "$(gh release view "$TAG" --json isImmutable --jq .isImmutable)" = "true" ]; then
+            echo "::warning::release $TAG is immutable, binaries cannot be attached after publishing"
+          else
+            gh release upload "$TAG" assets/* --clobber
+          fi

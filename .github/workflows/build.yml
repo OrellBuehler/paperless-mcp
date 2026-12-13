@@ -2,6 +2,10 @@ name: Build
 
 on:
   workflow_call:
+    inputs:
+      version:
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -34,6 +38,12 @@ jobs:
             exe: .exe
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Set version
+        if: inputs.version != ''
+        shell: bash
+        env:
+          VERSION: ${{ inputs.version }}
+        run: scripts/set-version.sh "$VERSION"
       - name: Install Rust target
         run: rustup toolchain install stable --profile minimal --no-self-update --target ${{ matrix.target }}
       - name: Install musl toolchain
