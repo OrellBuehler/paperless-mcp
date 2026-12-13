@@ -28,7 +28,7 @@ hex = "0.4"
 indexmap = "2"
 rusqlite = { version = "0.43", features = ["bundled"] }
 sqlite-vec = "=0.1.9"
-lopdf = "0.47"
+lopdf = "0.48"
 pdf-inspector = "1.27"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 
