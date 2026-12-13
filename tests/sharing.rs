@@ -140,11 +140,11 @@ async fn rebuild_share_link_bundle_posts_to_the_rebuild_action_without_a_body() 
 }
 
 #[tokio::test]
-async fn email_document_posts_to_the_per_document_action_without_the_id_in_the_body() {
+async fn email_document_posts_a_single_document_to_the_bulk_endpoint() {
     let env = Env::new().await;
     env.mock_json(
         "POST",
-        "/api/documents/42/email/",
+        "/api/documents/email/",
         200,
         json!({"message": "ok"}),
     )
@@ -161,10 +161,10 @@ async fn email_document_posts_to_the_per_document_action_without_the_id_in_the_b
     .await;
     let sent = env.requests().await;
     assert_eq!(sent[0].method, "POST");
-    assert_eq!(sent[0].path, "/api/documents/42/email/");
+    assert_eq!(sent[0].path, "/api/documents/email/");
     assert_eq!(
         sent[0].json(),
-        json!({"addresses": "a@example.com", "subject": "Hi", "message": "See attached"})
+        json!({"documents": [42], "addresses": "a@example.com", "subject": "Hi", "message": "See attached"})
     );
 }
 
@@ -206,7 +206,7 @@ async fn email_documents_posts_the_document_list() {
 #[tokio::test]
 async fn sharing_tools_report_upstream_errors() {
     let env = Env::new().await;
-    env.mock_text("POST", "/api/documents/42/email/", 500, "boom")
+    env.mock_text("POST", "/api/documents/email/", 500, "boom")
         .await;
     let res = env
         .call(
