@@ -155,7 +155,7 @@ jobs:
         run: |
           name=$(node -p "require('./package.json').name")
           for _ in $(seq 40); do
-            npm view "$name@$VERSION" version >/dev/null 2>&1 && exit 0
+            tarball=$(npm view "$name@$VERSION" dist.tarball 2>/dev/null) && [ -n "$tarball" ] && curl -fsSIL "$tarball" >/dev/null 2>&1 && exit 0
             sleep 15
           done
           echo "$name@$VERSION not visible on the registry after 10 minutes" >&2
