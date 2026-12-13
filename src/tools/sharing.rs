@@ -111,12 +111,14 @@ pub fn register(r: &mut Registry) {
             ),
         ]),
         |ctx, a| async move {
+            let mut body = a.rest(&["id"]);
+            body.insert(
+                "documents".to_string(),
+                Value::Array(a.get("id").cloned().into_iter().collect()),
+            );
             Ok(ok(ctx
                 .client
-                .post(
-                    &format!("/api/documents/{}/email/", a.num_str("id")),
-                    &Value::Object(a.rest(&["id"])),
-                )
+                .post("/api/documents/email/", &Value::Object(body))
                 .await?))
         },
     );

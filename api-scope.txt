@@ -20,6 +20,8 @@ PATCH /api/profile/
 POST /api/documents/delete/
 # Binary preview, like the thumbnail it duplicates.
 GET /api/documents/{id}/preview/
+# Deprecated in favour of POST /api/documents/email/; email_document sends a one-document list there.
+POST /api/documents/{id}/email/
 
 [not covered yet]
 GET /api/config/{id}/
@@ -49,5 +51,3 @@ embedding_status
 # The spec is generated at API version 10 and the client pins 9: list_tasks sends the v9 filters here.
 list_tasks: GET /api/tasks/ has no query parameter task_name
 list_tasks: GET /api/tasks/ has no query parameter type
-# Real finding: this endpoint is deprecated in favour of POST /api/documents/email/ (email_documents).
-email_document: POST /api/documents/{id}/email/ is deprecated
