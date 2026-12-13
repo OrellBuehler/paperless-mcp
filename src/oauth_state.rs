@@ -27,7 +27,7 @@ pub struct FileStore {
 }
 
 fn derive_key(secret: &str) -> [u8; 32] {
-    let params = scrypt::Params::new(15, 8, 1, 32).expect("scrypt params");
+    let params = scrypt::Params::new(15, 8, 1).expect("scrypt params");
     let mut key = [0u8; 32];
     scrypt::scrypt(secret.as_bytes(), SALT.as_bytes(), &params, &mut key).expect("scrypt");
     key
@@ -114,7 +114,7 @@ impl FileStore {
         let cipher = Aes256Gcm::new_from_slice(&self.key).map_err(|e| e.to_string())?;
         let plain = cipher
             .decrypt(
-                Nonce::from_slice(&iv),
+                &Nonce::try_from(iv.as_slice()).map_err(|_| "bad iv or tag".to_string())?,
                 Payload {
                     msg: &data,
                     aad: AAD.as_bytes(),
@@ -179,7 +179,7 @@ impl StateStore for FileStore {
         let plain = crate::js::stringify(state);
         let mut sealed = cipher
             .encrypt(
-                Nonce::from_slice(&iv),
+                &Nonce::from(iv),
                 Payload {
                     msg: plain.as_bytes(),
                     aad: AAD.as_bytes(),
