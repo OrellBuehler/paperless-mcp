@@ -123,7 +123,7 @@ Your shell expands `~` in that command. In a JSON config write the full path (on
 }
 ```
 
-Add `--tag v1.10.3` to install a specific release. To update, run the same command again, with `--force` if cargo reports the package as already installed. A build from git reports version `0.0.0`; the real version is stamped when a release is built.
+Add `--tag v1.10.3` to install a specific release. To update, run the same command again, with `--force` if cargo reports the package as already installed. A build from git can report version `0.0.0`; the real version is stamped when a release is built.
 
 On musl targets, set `CFLAGS_<target>="-Du_int8_t=uint8_t -Du_int16_t=uint16_t -Du_int64_t=uint64_t"` (for example `CFLAGS_x86_64_unknown_linux_musl`) when building outside a checkout, so sqlite-vec compiles; inside a checkout `.cargo/config.toml` does it.
 
