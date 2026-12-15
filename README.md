@@ -4,7 +4,7 @@
 [![CI](https://github.com/OrellBuehler/paperless-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/OrellBuehler/paperless-mcp/actions/workflows/ci.yml)
 [![license](https://img.shields.io/npm/l/@orellbuehler/paperless-mcp)](LICENSE)
 
-**Website:** <https://orellbuehler.github.io/paperless-mcp/>
+**Website:** <https://orellbuehler.github.io/paperless-mcp/> · [Install with npx or cargo](#install) · [Why Rust](#why-rust)
 
 Connect AI agents to [Paperless-ngx](https://docs.paperless-ngx.com/). This [Model Context Protocol](https://modelcontextprotocol.io/) server exposes the Paperless-ngx REST API as 126 tools, so assistants like Claude can search, upload, tag, and organize your documents — with optional semantic search over your whole archive using local vector embeddings.
 
@@ -19,6 +19,7 @@ Works with any MCP client: Claude Code, Claude Desktop, [Ontheia](https://onthei
 - **Paperless-ngx 3.0 ready** — document versions, PDF editing, share bundles, and task management, with the REST API version pinned so 2.x and 3.x both behave predictably
 - **Single- or multi-user** — stdio transport for personal use, or an HTTP transport where every user authenticates with their own Paperless token and only sees their own documents
 - **Docker-ready** — prebuilt image on GHCR, drop-in sidecar for your Paperless-ngx compose stack
+- **Small native binary** — written in Rust; run directly it starts in 4 ms and uses about 9 MB of memory, against 377 ms and 99 MB for the last Node.js version ([Why Rust](#why-rust)). Install it with `npx`, `cargo install` or a download
 
 Things you can ask once it's connected:
 
@@ -32,9 +33,28 @@ Things you can ask once it's connected:
 >
 > "Find the document about the espresso machine warranty" _(semantic search — no keyword match needed)_
 
+## Why Rust
+
+Over stdio, every MCP client session starts its own copy of the server, so what one copy costs adds up. Version 1.10.0 replaced the TypeScript implementation with a native Rust binary to cut that cost: no Node.js runtime to start and keep in memory, less overhead per process, and one file to install. Tool names, schemas and outputs did not change (see [Upgrading from the TypeScript releases](#upgrading-from-the-typescript-releases)).
+
+|                                          | Node.js, 1.9.0  | Rust, 1.10.3       |
+| ---------------------------------------- | --------------- | ------------------ |
+| Start until `initialize` is answered     | 377 ms          | 4 ms               |
+| Resident memory (RSS) after `tools/list` | 99 MB           | 9 MB               |
+| Size on disk                             | 72 MB installed | 9.6 MB, one binary |
+
+Median of 5 runs on one machine (Ryzen 7 5800X3D, Linux x64, Node 22.17). Both versions were started directly, without `npx`, and the Rust figures are for the code of 1.10.3. They describe the server process, not how long a tool call takes, which depends on Paperless-ngx. The binary includes SQLite and sqlite-vec for semantic search.
+
+The savings apply when the MCP client runs the binary itself, as with [`cargo install`](#cargo-install) or a [downloaded file](#prebuilt-binary). [`npx`](#npx) is the convenient way in (no Rust toolchain, nothing to install beyond Node 18 or newer, and `@latest` picks up new releases), but npm and a small Node launcher keep running next to the server for the whole session, on top of the figures above. That overhead was measured only with homeassistant-mcp 1.2.0, which ships the same launcher script (package already cached): about 175 MB resident in total and 1 to 2 s to start. It was not measured for paperless-mcp.
+
 ## Install
 
 Get your API token from Paperless-ngx first (Settings > Administration, or `POST /api/token/`). The server is a single native binary; every option below installs the same one.
+
+- **[npx](#npx)** is the convenient option: nothing to install beyond Node 18 or newer.
+- **[cargo install](#cargo-install)** is the lean one: the MCP client runs the binary directly, with no Node process next to it. It needs a Rust toolchain and a C compiler.
+- A **[prebuilt binary](#prebuilt-binary)** also runs without Node and needs no toolchain.
+- **[Docker](#docker)** runs the HTTP transport as a sidecar.
 
 ### npx
 
@@ -66,7 +86,46 @@ Or as JSON config (Claude Desktop and most other MCP clients use the same shape)
 }
 ```
 
-Restart your MCP client afterwards. The tools are available immediately. Pin a version (`@orellbuehler/paperless-mcp@1.10.0`) if a new release should only be picked up when you choose to update.
+Restart your MCP client afterwards. The tools are available immediately. Use `@latest` (`npx -y @orellbuehler/paperless-mcp@latest`) to pick up new releases, or pin a version (`@orellbuehler/paperless-mcp@1.10.3`) to update only when you choose to.
+
+While the server runs, `npx` also keeps npm and the Node launcher running next to it (see [Why Rust](#why-rust)). For the leanest setup use `cargo install` or a downloaded binary instead.
+
+### cargo install
+
+Needs Rust 1.89 or newer and a C compiler (the bundled SQLite and sqlite-vec are compiled from C). The crate is not on crates.io, so cargo builds it from GitHub:
+
+```bash
+cargo install --git https://github.com/OrellBuehler/paperless-mcp
+```
+
+This compiles the server and puts `paperless-mcp` in `~/.cargo/bin`. Register it with its absolute path, because an MCP client may not have that directory on its `PATH`. The `--env` flags must come before the `--` separator:
+
+```bash
+claude mcp add paperless \
+  --env PAPERLESS_URL=https://your-paperless-instance.example.com \
+  --env PAPERLESS_TOKEN=your-api-token \
+  -- ~/.cargo/bin/paperless-mcp
+```
+
+Your shell expands `~` in that command. In a JSON config write the full path (on Windows `C:\Users\you\.cargo\bin\paperless-mcp.exe`) and leave out `args`:
+
+```json
+{
+  "mcpServers": {
+    "paperless": {
+      "command": "/home/you/.cargo/bin/paperless-mcp",
+      "env": {
+        "PAPERLESS_URL": "https://your-paperless-instance.example.com",
+        "PAPERLESS_TOKEN": "your-api-token"
+      }
+    }
+  }
+}
+```
+
+Add `--tag v1.10.3` to install a specific release. To update, run the same command again, with `--force` if cargo reports the package as already installed. A build from git reports version `0.0.0`; the real version is stamped when a release is built.
+
+On musl targets, set `CFLAGS_<target>="-Du_int8_t=uint8_t -Du_int16_t=uint16_t -Du_int64_t=uint64_t"` (for example `CFLAGS_x86_64_unknown_linux_musl`) when building outside a checkout, so sqlite-vec compiles; inside a checkout `.cargo/config.toml` does it.
 
 ### Prebuilt binary
 
@@ -90,7 +149,7 @@ chmod +x paperless-mcp-linux-x64
 
 On Windows, compare `(Get-FileHash .\paperless-mcp-win32-x64.exe).Hash` with the matching line of `SHA256SUMS`. On macOS a browser download may carry a quarantine flag; remove it with `xattr -d com.apple.quarantine paperless-mcp-darwin-arm64`.
 
-Register the path of the binary instead of `npx`. The `--env` flags must come before the `--` separator:
+Register the path of the file instead of `npx`, as under [cargo install](#cargo-install) (use the JSON shape from there for other clients). The `--env` flags must come before the `--` separator:
 
 ```bash
 claude mcp add paperless \
@@ -99,21 +158,7 @@ claude mcp add paperless \
   -- /path/to/paperless-mcp-linux-x64
 ```
 
-```json
-{
-  "mcpServers": {
-    "paperless": {
-      "command": "/path/to/paperless-mcp-linux-x64",
-      "env": {
-        "PAPERLESS_URL": "https://your-paperless-instance.example.com",
-        "PAPERLESS_TOKEN": "your-api-token"
-      }
-    }
-  }
-}
-```
-
-Pointing `command` at the binary avoids the Node launcher process that `npx` keeps running next to it.
+Like the `cargo install` binary, it runs without the Node launcher process that `npx` keeps running next to the server.
 
 ### Docker
 
@@ -123,23 +168,13 @@ A prebuilt image runs the HTTP transport as a sidecar next to your Paperless-ngx
 docker pull ghcr.io/orellbuehler/paperless-mcp:latest
 ```
 
-### From source
-
-Needs Rust 1.89 or newer and a C compiler (the bundled SQLite and sqlite-vec are compiled from C):
-
-```bash
-cargo install --git https://github.com/OrellBuehler/paperless-mcp
-```
-
-This puts `paperless-mcp` in `~/.cargo/bin`. On musl targets, set `CFLAGS_<target>="-Du_int8_t=uint8_t -Du_int16_t=uint16_t -Du_int64_t=uint64_t"` (for example `CFLAGS_x86_64_unknown_linux_musl`) when building outside a checkout, so sqlite-vec compiles; inside a checkout `.cargo/config.toml` does it.
-
 ### Semantic search
 
 Semantic search is off by default. To enable it, add `"EMBEDDINGS_ENABLED": "true"` (and `"OPENAI_API_KEY"` if using the OpenAI embedding provider), then run `sync_embeddings` once to index your documents. SQLite and sqlite-vec are compiled into the binary, so nothing else needs installing; the core document tools work without it.
 
 ## Upgrading from the TypeScript releases
 
-Version 1.10 is a Rust rewrite. Tool names, descriptions, input schemas, annotations, outputs, environment variables and the Docker image contract are unchanged. What you may notice:
+Version 1.10 is a Rust rewrite (see [Why Rust](#why-rust) for what it saves). Tool names, descriptions, input schemas, annotations, outputs, environment variables and the Docker image contract are unchanged. What you may notice:
 
 - **PDF text comes from a different extractor.** `find_document_pages` and the other tools that read PDF text locally now use a different library, so words in multi-column layouts are separated differently and text that lies outside the page box is included.
 - **Damaged PDFs are recovered more often.** Page extraction and editing now repair more broken files than before instead of failing.
