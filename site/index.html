@@ -186,6 +186,27 @@
         max-width: 720px;
         position: relative;
       }
+      .install-label {
+        margin: 18px 0 8px;
+        font-size: 0.9rem;
+        color: var(--muted);
+      }
+      .install-label:first-child {
+        margin-top: 0;
+      }
+      .install-label strong {
+        margin-right: 6px;
+        font-size: 1rem;
+        color: var(--text);
+      }
+      .install-block {
+        position: relative;
+      }
+      .install-note {
+        margin: 16px 0 0;
+        font-size: 0.9rem;
+        color: var(--muted);
+      }
       pre {
         margin: 0;
         padding: 18px 20px;
@@ -263,6 +284,9 @@
       .card p {
         margin: 0;
         color: var(--muted);
+      }
+      .card > h3:first-child {
+        margin-top: 0;
       }
       .icon {
         width: 40px;
@@ -393,6 +417,12 @@
       .table-wrap {
         overflow-x: auto;
       }
+      .note {
+        max-width: 78ch;
+        margin: 16px 0 24px;
+        font-size: 0.9rem;
+        color: var(--muted);
+      }
       footer {
         border-top: 1px solid var(--border);
         padding: 40px 0;
@@ -473,11 +503,33 @@
         </div>
 
         <div class="install" id="quickstart">
-          <pre><code id="cmd">claude mcp add paperless \
+          <p class="install-label"><strong>npx</strong> needs Node 18 or newer, nothing else</p>
+          <div class="install-block">
+            <pre><code id="cmd">claude mcp add paperless \
   --env PAPERLESS_URL=https://paperless.example.com \
   --env PAPERLESS_TOKEN=your-api-token \
   -- npx -y @orellbuehler/paperless-mcp</code></pre>
-          <button class="copy" type="button" data-copy="cmd">Copy</button>
+            <button class="copy" type="button" data-copy="cmd">Copy</button>
+          </div>
+          <p class="install-label">
+            <strong>cargo</strong> needs Rust 1.89 or newer and a C compiler, runs without Node
+          </p>
+          <div class="install-block">
+            <pre><code id="cmd-cargo"># build and install
+cargo install \
+  --git https://github.com/OrellBuehler/paperless-mcp
+
+# register it
+claude mcp add paperless \
+  --env PAPERLESS_URL=https://paperless.example.com \
+  --env PAPERLESS_TOKEN=your-api-token \
+  -- ~/.cargo/bin/paperless-mcp</code></pre>
+            <button class="copy" type="button" data-copy="cmd-cargo">Copy</button>
+          </div>
+          <p class="install-note">
+            npx is the convenient way, the cargo-installed binary the lean one.
+            <a href="#why-rust">Why Rust</a> · <a href="#downloads">Prebuilt binaries</a>
+          </p>
         </div>
 
         <div class="stats">
@@ -920,12 +972,17 @@
               </div>
               <h3>stdio, single user</h3>
               <p>
-                Your MCP client launches the server via <code>npx</code> or a
-                <a href="#downloads">downloaded binary</a>. Nothing to host.
+                Your MCP client launches the server via <code>npx</code>, a
+                <code>cargo install</code>ed binary or a <a href="#downloads">downloaded binary</a>.
+                Nothing to host.
               </p>
               <ul>
                 <li>Claude Code, Claude Desktop, any MCP client</li>
                 <li>Uses your Paperless API token</li>
+                <li>
+                  With a cargo-installed or downloaded binary, set <code>command</code> to its
+                  absolute path and drop <code>args</code>
+                </li>
                 <li>Semantic index stored in <code>~/.paperless-mcp</code></li>
                 <li><code>PAPERLESS_READ_ONLY=true</code> for a look-but-don't-touch assistant</li>
               </ul>
@@ -965,6 +1022,76 @@
   environment:
     PAPERLESS_URL: http://webserver:8000
     PAPERLESS_TOKEN: &lt;admin-token&gt;</code></pre>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="why-rust">
+        <div class="wrap">
+          <h2>Why Rust</h2>
+          <p class="section-lead">
+            Over stdio, every MCP client session starts its own copy of the server, so what one copy
+            costs adds up. Version 1.10.0 replaced the TypeScript implementation with a native Rust
+            binary to cut that cost: no Node.js runtime to start and keep in memory, less overhead
+            per process. Tool names, schemas and outputs did not change.
+          </p>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Measure</th>
+                  <th>Node.js, 1.9.0</th>
+                  <th>Rust, 1.10.3</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>Start until <code>initialize</code> is answered</td>
+                  <td>377 ms</td>
+                  <td class="yes">4 ms</td>
+                </tr>
+                <tr>
+                  <td>Resident memory after <code>tools/list</code></td>
+                  <td>99 MB</td>
+                  <td class="yes">9 MB</td>
+                </tr>
+                <tr>
+                  <td>Size on disk</td>
+                  <td>72 MB installed</td>
+                  <td class="yes">9.6 MB, one binary</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="note">
+            Median of 5 runs on one machine (Ryzen 7 5800X3D, Linux x64, Node 22.17). Start is the
+            time from process start to the answer to the MCP <code>initialize</code> request; memory
+            is resident set size (RSS) after <code>tools/list</code>. Both versions were started
+            directly, without <code>npx</code>, and the Rust figures are for the code of 1.10.3.
+            They describe the server process, not how long a tool call takes, which depends on
+            Paperless-ngx. The binary includes SQLite and sqlite-vec for semantic search.
+          </p>
+          <div class="split">
+            <div class="card">
+              <h3>With npx</h3>
+              <p>
+                The convenient option: no Rust toolchain, nothing to install beyond Node 18 or
+                newer, and <code>@latest</code> picks up new releases. npm and a small Node launcher
+                keep running next to the server for the whole session, on top of the figures above.
+                That overhead was measured only with homeassistant-mcp 1.2.0, which ships the same
+                launcher script (package already cached): about 175 MB resident in total and 1 to 2
+                s to start. It was not measured for paperless-mcp.
+              </p>
+            </div>
+            <div class="card">
+              <h3>With cargo or a download</h3>
+              <p>
+                The lean option, and the one the table describes: the client runs the binary
+                directly, so there is no Node process. <code>cargo install</code> needs a Rust
+                toolchain and a C compiler; a prebuilt file from the releases page needs nothing and
+                comes with <code>SHA256SUMS</code>.
+              </p>
             </div>
           </div>
         </div>
@@ -1052,8 +1179,7 @@
             <a href="https://github.com/OrellBuehler/paperless-mcp/pkgs/container/paperless-mcp"
               >Docker image</a
             >
-            or build from source with
-            <code>cargo install --git https://github.com/OrellBuehler/paperless-mcp</code>.
+            or build it with cargo, see <a href="#quickstart">Get started</a>.
           </p>
         </div>
       </section>
