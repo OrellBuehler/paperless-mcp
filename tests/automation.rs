@@ -362,7 +362,37 @@ async fn get_ocr_page_image_returns_the_rendered_page_with_its_pixel_size() {
 }
 
 #[tokio::test]
-async fn get_ocr_page_image_leaves_out_the_size_of_images_that_are_not_png() {
+async fn get_ocr_page_image_reads_the_pixel_size_of_a_jpeg() {
+    let env = Env::new().await;
+    let mut jpeg = vec![0xff, 0xd8, 0xff, 0xe0, 0, 4, 0, 0];
+    jpeg.extend_from_slice(&[0xff, 0xc4, 0, 3, 0]);
+    jpeg.extend_from_slice(&[0xff, 0xc0, 0, 11, 8, 0x06, 0xda, 0x04, 0xd8, 1, 1, 0x11, 0]);
+    mock_bytes(
+        &env,
+        "/api/ocr_templates/document-page-image/7/1/",
+        Some("image/jpeg"),
+        jpeg.clone(),
+    )
+    .await;
+    let res = env
+        .call("get_ocr_page_image", json!({"id": 7, "page": 1}))
+        .await;
+    assert_eq!(
+        res.items,
+        vec![
+            Item::Text(
+                r#"{"page":1,"content_type":"image/jpeg","width":1240,"height":1754}"#.into()
+            ),
+            Item::Image {
+                data: b64(&jpeg),
+                mime: "image/jpeg".into()
+            }
+        ]
+    );
+}
+
+#[tokio::test]
+async fn get_ocr_page_image_leaves_out_the_size_it_cannot_read() {
     let env = Env::new().await;
     let jpeg = vec![0xff, 0xd8, 0xff, 0xe0, 0, 16, b'J', b'F', b'I', b'F', 0];
     mock_bytes(

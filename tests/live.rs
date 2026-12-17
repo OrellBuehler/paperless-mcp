@@ -418,7 +418,10 @@ async fn live_paperless_instance() {
             .ok("get_ocr_page_image", json!({"id": id, "page": 1}))
             .await;
         let page = page.as_str().unwrap();
-        assert!(page.ends_with("[image image/png]"), "{page}");
+        assert!(
+            page.ends_with("[image image/png]") || page.ends_with("[image image/jpeg]"),
+            "{page}"
+        );
         let size: Value = serde_json::from_str(page.lines().next().unwrap()).unwrap();
         let (width, height) = (
             size["width"].as_u64().unwrap(),

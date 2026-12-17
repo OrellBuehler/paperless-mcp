@@ -9,6 +9,41 @@ fn png_size(data: &[u8]) -> Option<(u32, u32)> {
     Some((width, height))
 }
 
+fn jpeg_size(data: &[u8]) -> Option<(u32, u32)> {
+    if data.len() < 4 || data[..2] != [0xff, 0xd8] {
+        return None;
+    }
+    let mut i = 2;
+    while i + 4 <= data.len() {
+        if data[i] != 0xff {
+            return None;
+        }
+        let marker = data[i + 1];
+        if marker == 0xff {
+            i += 1;
+            continue;
+        }
+        if marker == 0x01 || (0xd0..=0xd8).contains(&marker) {
+            i += 2;
+            continue;
+        }
+        if (0xc0..=0xcf).contains(&marker) && !matches!(marker, 0xc4 | 0xc8 | 0xcc) {
+            if i + 9 > data.len() {
+                return None;
+            }
+            let height = u16::from_be_bytes([data[i + 5], data[i + 6]]);
+            let width = u16::from_be_bytes([data[i + 7], data[i + 8]]);
+            return Some((u32::from(width), u32::from(height)));
+        }
+        i += 2 + usize::from(u16::from_be_bytes([data[i + 2], data[i + 3]]));
+    }
+    None
+}
+
+fn image_size(data: &[u8]) -> Option<(u32, u32)> {
+    png_size(data).or_else(|| jpeg_size(data))
+}
+
 fn set_permissions() -> S {
     object(vec![
         (
@@ -216,7 +251,7 @@ pub fn register(r: &mut Registry) {
 
     r.tool(
         "get_ocr_page_image",
-        r#"Render one page of a document as an image for vision-capable models, to measure OCR template zones on. PDF pages render as PNG at 150 dpi; the text part of the result gives the image's width and height in pixels. Measure x, y, width and height of a zone on this image and save its width and height as the template's source_width and source_height. Needs permission to view OCR templates. Requires Paperless-ngx 3.6+."#,
+        r#"Render one page of a document as an image for vision-capable models, to measure OCR template zones on. PDF pages render at 150 dpi (PNG on Paperless-ngx 3.6.0, JPEG on later releases); the text part of the result gives the image's width and height in pixels. Measure x, y, width and height of a zone on this image and save its width and height as the template's source_width and source_height. Needs permission to view OCR templates. Requires Paperless-ngx 3.6+."#,
         object(vec![
             ("id", number().describe(r#"Document ID"#)),
             ("page", number().min(1.0).describe(r#"1-based page number"#)),
@@ -240,7 +275,7 @@ pub fn register(r: &mut Registry) {
             }
             let bytes = res.bytes().await?;
             let mut info = json!({"page": a.get("page"), "content_type": mime});
-            if let Some((width, height)) = png_size(&bytes) {
+            if let Some((width, height)) = image_size(&bytes) {
                 info["width"] = json!(width);
                 info["height"] = json!(height);
             }
