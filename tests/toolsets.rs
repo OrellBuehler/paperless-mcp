@@ -191,6 +191,80 @@ fn treats_manual_workflow_runs_and_version_merges_as_destructive() {
     assert!(!merge.read_only);
 }
 
+#[test]
+fn marks_zone_ocr_runs_as_destructive_and_previews_as_read_only() {
+    for name in ["run_zone_ocr", "run_zone_ocr_documents"] {
+        let run = ann(name);
+        assert_eq!(
+            (
+                run.read_only,
+                run.destructive,
+                run.idempotent,
+                run.open_world
+            ),
+            (false, true, true, false),
+            "{name}"
+        );
+    }
+    for name in [
+        "list_ocr_templates",
+        "get_ocr_template",
+        "get_ocr_page_image",
+        "test_ocr_zone",
+    ] {
+        assert!(ann(name).read_only, "{name}");
+    }
+    assert!(!ann("create_ocr_template").read_only);
+    assert!(!ann("create_ocr_template").destructive);
+    assert!(ann("update_ocr_template").destructive);
+    let notes = ann("get_release_notes");
+    assert!(notes.read_only && notes.open_world);
+}
+
+#[tokio::test]
+async fn hides_the_ocr_template_writers_and_zone_ocr_runs_in_read_only_mode() {
+    let conn = connect(&[("PAPERLESS_READ_ONLY", "true")]).await;
+    for name in [
+        "create_ocr_template",
+        "update_ocr_template",
+        "run_zone_ocr",
+        "run_zone_ocr_documents",
+    ] {
+        assert!(!conn.has(name), "{name}");
+    }
+    for name in [
+        "list_ocr_templates",
+        "get_ocr_template",
+        "get_ocr_page_image",
+        "test_ocr_zone",
+        "get_release_notes",
+    ] {
+        assert!(conn.has(name), "{name}");
+    }
+}
+
+#[tokio::test]
+async fn registers_the_ocr_template_tools_with_the_automation_group_and_release_notes_with_system()
+{
+    let automation = connect(&[("PAPERLESS_TOOLSETS", "automation")]).await;
+    for name in [
+        "list_ocr_templates",
+        "get_ocr_template",
+        "create_ocr_template",
+        "update_ocr_template",
+        "get_ocr_page_image",
+        "test_ocr_zone",
+        "run_zone_ocr",
+        "run_zone_ocr_documents",
+    ] {
+        assert!(automation.has(name), "{name}");
+    }
+    assert!(!automation.has("get_release_notes"));
+    let system = connect(&[("PAPERLESS_TOOLSETS", "system")]).await;
+    assert!(system.has("get_release_notes"));
+    assert!(!system.has("run_zone_ocr"));
+}
+
 #[tokio::test]
 async fn hides_the_manual_workflow_and_version_merge_tools_in_read_only_mode() {
     let conn = connect(&[("PAPERLESS_READ_ONLY", "true")]).await;
@@ -270,6 +344,19 @@ async fn exposes_the_new_filters_and_fields_in_the_input_schemas() {
         conn.props("merge_documents_as_versions")["documents"]["minItems"],
         2
     );
+    let zone = &conn.props("create_ocr_template")["zones"]["items"];
+    assert!(contains(
+        &zone["properties"]["transform"]["enum"],
+        "qr_code"
+    ));
+    assert!(contains(&zone["properties"]["target"]["enum"], "asn"));
+    assert!(contains(&zone["required"], "width"));
+    assert!(!contains(&zone["required"], "transform"));
+    assert_eq!(conn.props("get_ocr_page_image")["page"]["minimum"], 1);
+    assert!(contains(
+        &conn.props("test_ocr_zone")["zone"]["required"],
+        "height"
+    ));
 }
 
 #[tokio::test]
@@ -392,7 +479,10 @@ async fn check_tool_selection_fails_when_the_read_only_and_disabled_filters_leav
     let env = env_with(&[
         ("PAPERLESS_TOOLSETS", "automation"),
         ("PAPERLESS_READ_ONLY", "true"),
-        ("PAPERLESS_DISABLED_TOOLS", "list_workflows,get_workflow"),
+        (
+            "PAPERLESS_DISABLED_TOOLS",
+            "list_workflows,get_workflow,list_ocr_templates,get_ocr_template,get_ocr_page_image,test_ocr_zone",
+        ),
     ])
     .await;
     assert!(check_tool_selection(env.ctx()).is_err());

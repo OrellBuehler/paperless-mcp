@@ -122,6 +122,16 @@ pub fn image(data: &[u8], mime: &str) -> Reply {
     }])
 }
 
+pub fn image_with_info(data: &[u8], mime: &str, info: &Value) -> Reply {
+    Reply::Content(vec![
+        Item::Text(js::stringify(info)),
+        Item::Image {
+            data: STANDARD.encode(data),
+            mime: mime.to_string(),
+        },
+    ])
+}
+
 pub fn file(data: &[u8], mime: &str, uri: &str) -> Reply {
     Reply::Content(vec![
         Item::Text(js::stringify(&serde_json::json!({

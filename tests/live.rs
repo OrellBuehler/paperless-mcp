@@ -134,6 +134,27 @@ fn pdf() -> Vec<u8> {
     ])
 }
 
+async fn wait_for_task(mcp: &mut Mcp, task: &Value) {
+    let deadline = Instant::now() + Duration::from_secs(240);
+    let mut status = String::new();
+    while Instant::now() < deadline {
+        let res = mcp.ok("list_tasks", json!({"task_id": task})).await;
+        let entries = if res.is_array() {
+            &res
+        } else {
+            &res["results"]
+        };
+        let entry = &entries[0];
+        status = entry["status"].as_str().unwrap_or_default().to_lowercase();
+        if status == "success" {
+            break;
+        }
+        assert_ne!(status, "failure", "task failed: {entry}");
+        tokio::time::sleep(Duration::from_secs(3)).await;
+    }
+    assert_eq!(status, "success");
+}
+
 fn run_id() -> String {
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -302,24 +323,7 @@ async fn live_paperless_instance() {
         .await;
     assert!(task.is_string());
 
-    let deadline = Instant::now() + Duration::from_secs(240);
-    let mut status = String::new();
-    while Instant::now() < deadline {
-        let res = mcp.ok("list_tasks", json!({"task_id": task})).await;
-        let entries = if res.is_array() {
-            &res
-        } else {
-            &res["results"]
-        };
-        let entry = &entries[0];
-        status = entry["status"].as_str().unwrap_or_default().to_lowercase();
-        if status == "success" {
-            break;
-        }
-        assert_ne!(status, "failure", "consumption failed: {entry}");
-        tokio::time::sleep(Duration::from_secs(3)).await;
-    }
-    assert_eq!(status, "success");
+    wait_for_task(&mut mcp, &task).await;
 
     let listed = mcp
         .ok(
@@ -402,6 +406,160 @@ async fn live_paperless_instance() {
     }
     assert!(failures.is_empty(), "{failures:#?}");
 
+    let status = mcp.ok("get_status", json!({})).await;
+    let mut version = status["pngx_version"]
+        .as_str()
+        .unwrap_or_default()
+        .split(|c: char| !c.is_ascii_digit())
+        .filter_map(|part| part.parse::<u32>().ok());
+    let zone_ocr = (version.next(), version.next()) >= (Some(3), Some(6));
+    if zone_ocr {
+        let page = mcp
+            .ok("get_ocr_page_image", json!({"id": id, "page": 1}))
+            .await;
+        let page = page.as_str().unwrap();
+        assert!(page.ends_with("[image image/png]"), "{page}");
+        let size: Value = serde_json::from_str(page.lines().next().unwrap()).unwrap();
+        let (width, height) = (
+            size["width"].as_u64().unwrap(),
+            size["height"].as_u64().unwrap(),
+        );
+        assert!(
+            (1200..1300).contains(&width) && (1700..1800).contains(&height),
+            "{size}"
+        );
+        let error = mcp
+            .call("get_ocr_page_image", json!({"id": id, "page": 99}))
+            .await
+            .unwrap_err();
+        assert!(error.contains("404"), "{error}");
+
+        let zone = json!({
+            "x": width / 10,
+            "y": height * 14 / 100,
+            "width": width * 70 / 100,
+            "height": height * 5 / 100,
+            "zone_source_width": width,
+            "zone_source_height": height,
+        });
+        let preview = mcp
+            .ok("test_ocr_zone", json!({"document": id, "zone": zone}))
+            .await;
+        assert!(
+            preview["raw_text"]
+                .as_str()
+                .unwrap()
+                .to_lowercase()
+                .contains("invoice"),
+            "{preview}"
+        );
+
+        let template = mcp
+            .ok(
+                "create_ocr_template",
+                json!({
+                    "name": format!("template-{run}"),
+                    "source_width": width,
+                    "source_height": height,
+                    "matching_algorithm": 0,
+                    "sample_document": id,
+                    "zones": [{
+                        "name": "Heading",
+                        "target": "custom_field",
+                        "custom_field": field_id,
+                        "x": zone["x"],
+                        "y": zone["y"],
+                        "width": zone["width"],
+                        "height": zone["height"],
+                    }],
+                }),
+            )
+            .await;
+        let template_id = template["id"].clone();
+        assert_eq!(template["zones"][0]["name"], "Heading");
+        assert_eq!(
+            mcp.ok("get_ocr_template", json!({"id": template_id})).await["source_width"],
+            width
+        );
+        let templates = mcp.ok("list_ocr_templates", json!({})).await;
+        assert!(templates["results"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|t| t["id"] == template_id));
+        let updated = mcp
+            .ok(
+                "update_ocr_template",
+                json!({"id": template_id, "enabled": false, "zones": [{
+                    "name": "Heading",
+                    "target": "custom_field",
+                    "custom_field": field_id,
+                    "x": zone["x"],
+                    "y": zone["y"],
+                    "width": zone["width"],
+                    "height": zone["height"],
+                    "transform": "uppercase",
+                }]}),
+            )
+            .await;
+        assert_eq!(updated["enabled"], false);
+        assert_eq!(updated["zones"][0]["transform"], "uppercase");
+
+        let skipped = mcp.ok("run_zone_ocr", json!({"id": id})).await;
+        assert_eq!(skipped["result"], "skipped");
+        assert_eq!(skipped["reason"], "no_template");
+        let queued = mcp
+            .ok("run_zone_ocr", json!({"id": id, "template": template_id}))
+            .await;
+        assert_eq!(queued["result"], "OK");
+        wait_for_task(&mut mcp, &queued["task_id"]).await;
+        let read = mcp.ok("get_document", json!({"id": id})).await;
+        let value = read["custom_fields"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|f| f["field"] == field_id)
+            .unwrap_or_else(|| panic!("{read}"))["value"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        assert!(value.contains("INVOICE"), "{value}");
+
+        mcp.ok(
+            "update_ocr_template",
+            json!({"id": template_id, "zones": [{
+                "name": "Heading",
+                "target": "title",
+                "x": zone["x"],
+                "y": zone["y"],
+                "width": zone["width"],
+                "height": zone["height"],
+            }]}),
+        )
+        .await;
+        let queued = mcp
+            .ok(
+                "run_zone_ocr_documents",
+                json!({"documents": [id], "template": template_id}),
+            )
+            .await;
+        assert_eq!(queued["result"], "OK");
+        wait_for_task(&mut mcp, &queued["task_id"]).await;
+        let read = mcp.ok("get_document", json!({"id": id})).await;
+        assert!(
+            read["title"]
+                .as_str()
+                .unwrap()
+                .to_lowercase()
+                .contains("invoice"),
+            "{read}"
+        );
+
+        let notes = mcp.ok("get_release_notes", json!({})).await;
+        assert!(notes["version"].is_string(), "{notes}");
+        assert!(notes["releases"].is_array(), "{notes}");
+    }
+
     mcp.ok("delete_document", json!({"id": id})).await;
     let trash = mcp.ok("list_trash", json!({})).await;
     assert!(trash["results"]
@@ -422,6 +580,8 @@ async fn live_paperless_instance() {
                     .as_array()
                     .is_none_or(|r| r.is_empty())
                 && t["name"] != "get_remote_version"
+                && t["name"] != "get_release_notes"
+                && (zone_ocr || t["name"] != "list_ocr_templates")
         })
         .map(|t| t["name"].as_str().unwrap())
         .collect();
