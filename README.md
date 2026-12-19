@@ -6,7 +6,7 @@
 
 **Website:** <https://orellbuehler.github.io/paperless-mcp/> · [Install with npx or cargo](#install) · [Why Rust](#why-rust)
 
-Connect AI agents to [Paperless-ngx](https://docs.paperless-ngx.com/). This [Model Context Protocol](https://modelcontextprotocol.io/) server exposes the Paperless-ngx REST API as 126 tools, so assistants like Claude can search, upload, tag, and organize your documents — with optional semantic search over your whole archive using local vector embeddings.
+Connect AI agents to [Paperless-ngx](https://docs.paperless-ngx.com/). This [Model Context Protocol](https://modelcontextprotocol.io/) server exposes the Paperless-ngx REST API as 135 tools, so assistants like Claude can search, upload, tag, and organize your documents — with optional semantic search over your whole archive using local vector embeddings.
 
 Works with any MCP client: Claude Code, Claude Desktop, [Ontheia](https://ontheia.ai), or your own agent.
 
@@ -186,28 +186,29 @@ Version 1.10 is a Rust rewrite (see [Why Rust](#why-rust) for what it saves). To
 
 ### Core API Tools
 
-| Category            | Tools                                                                                                                                                                            |
-| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Search              | `search_documents`, `search_autocomplete`                                                                                                                                        |
-| Documents           | `list_documents`, `get_document`, `get_documents`, `download_document`, `update_document`, `delete_document`, `upload_document`                                                  |
-| Document details    | `get_document_metadata`, `get_document_suggestions`, `get_document_notes`, `add_document_note`, `delete_document_note`, `get_document_history`, `get_document_thumbnail`         |
-| Bulk operations     | `bulk_edit_documents`, `bulk_set_object_permissions`, `get_next_asn`, `get_selection_data`, `bulk_download_documents`                                                            |
-| Storage path tools  | `test_storage_path`                                                                                                                                                              |
-| Correspondents      | `list_correspondents`, `get_correspondent`, `create_correspondent`, `update_correspondent`, `delete_correspondent`                                                               |
-| Document types      | `list_document_types`, `get_document_type`, `create_document_type`, `update_document_type`, `delete_document_type`                                                               |
-| Tags                | `list_tags`, `get_tag`, `create_tag`, `update_tag`, `delete_tag`                                                                                                                 |
-| Saved views         | `list_saved_views`, `get_saved_view`, `create_saved_view`, `update_saved_view`                                                                                                   |
-| Storage paths       | `list_storage_paths`, `get_storage_path`, `create_storage_path`, `update_storage_path`, `delete_storage_path`                                                                    |
-| Custom fields       | `list_custom_fields`, `get_custom_field`, `create_custom_field`, `update_custom_field`                                                                                           |
-| Users               | `list_users`, `get_user`, `create_user`, `update_user`                                                                                                                           |
-| Groups              | `list_groups`, `get_group`, `create_group`, `update_group`                                                                                                                       |
-| Paperless workflows | `list_workflows`, `get_workflow`, `create_workflow`, `update_workflow`, `run_workflow`                                                                                           |
-| Mail accounts       | `list_mail_accounts`, `get_mail_account`, `create_mail_account`, `update_mail_account`, `test_mail_account`, `process_mail_account`                                              |
-| Mail rules          | `list_mail_rules`, `get_mail_rule`, `create_mail_rule`, `update_mail_rule`, `list_processed_mail`                                                                                |
-| Sharing             | `list_share_links`, `get_share_link`, `create_share_link`, `get_document_share_links`                                                                                            |
-| Email               | `email_document`, `email_documents`                                                                                                                                              |
-| Trash               | `list_trash`, `restore_from_trash`, `empty_trash`                                                                                                                                |
-| System              | `get_status`, `get_statistics`, `list_tasks`, `acknowledge_tasks`, `get_config`, `update_config`, `get_ui_settings`, `get_profile`, `get_remote_version`, `list_logs`, `get_log` |
+| Category            | Tools                                                                                                                                                                                                 |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Search              | `search_documents`, `search_autocomplete`                                                                                                                                                             |
+| Documents           | `list_documents`, `get_document`, `get_documents`, `download_document`, `update_document`, `delete_document`, `upload_document`                                                                       |
+| Document details    | `get_document_metadata`, `get_document_suggestions`, `get_document_notes`, `add_document_note`, `delete_document_note`, `get_document_history`, `get_document_thumbnail`                              |
+| Bulk operations     | `bulk_edit_documents`, `bulk_set_object_permissions`, `get_next_asn`, `get_selection_data`, `bulk_download_documents`                                                                                 |
+| Storage path tools  | `test_storage_path`                                                                                                                                                                                   |
+| Correspondents      | `list_correspondents`, `get_correspondent`, `create_correspondent`, `update_correspondent`, `delete_correspondent`                                                                                    |
+| Document types      | `list_document_types`, `get_document_type`, `create_document_type`, `update_document_type`, `delete_document_type`                                                                                    |
+| Tags                | `list_tags`, `get_tag`, `create_tag`, `update_tag`, `delete_tag`                                                                                                                                      |
+| Saved views         | `list_saved_views`, `get_saved_view`, `create_saved_view`, `update_saved_view`                                                                                                                        |
+| Storage paths       | `list_storage_paths`, `get_storage_path`, `create_storage_path`, `update_storage_path`, `delete_storage_path`                                                                                         |
+| Custom fields       | `list_custom_fields`, `get_custom_field`, `create_custom_field`, `update_custom_field`                                                                                                                |
+| Users               | `list_users`, `get_user`, `create_user`, `update_user`                                                                                                                                                |
+| Groups              | `list_groups`, `get_group`, `create_group`, `update_group`                                                                                                                                            |
+| Paperless workflows | `list_workflows`, `get_workflow`, `create_workflow`, `update_workflow`, `run_workflow`                                                                                                                |
+| OCR templates       | `list_ocr_templates`, `get_ocr_template`, `create_ocr_template`, `update_ocr_template`, `get_ocr_page_image`, `test_ocr_zone`, `run_zone_ocr`, `run_zone_ocr_documents`                               |
+| Mail accounts       | `list_mail_accounts`, `get_mail_account`, `create_mail_account`, `update_mail_account`, `test_mail_account`, `process_mail_account`                                                                   |
+| Mail rules          | `list_mail_rules`, `get_mail_rule`, `create_mail_rule`, `update_mail_rule`, `list_processed_mail`                                                                                                     |
+| Sharing             | `list_share_links`, `get_share_link`, `create_share_link`, `get_document_share_links`                                                                                                                 |
+| Email               | `email_document`, `email_documents`                                                                                                                                                                   |
+| Trash               | `list_trash`, `restore_from_trash`, `empty_trash`                                                                                                                                                     |
+| System              | `get_status`, `get_statistics`, `list_tasks`, `acknowledge_tasks`, `get_config`, `update_config`, `get_ui_settings`, `get_profile`, `get_remote_version`, `get_release_notes`, `list_logs`, `get_log` |
 
 > **Note:** `list_documents` and `search_documents` return document metadata only (no OCR text) to keep responses small. Use `get_document` (single) or `get_documents` (batch) to retrieve full content.
 >
@@ -217,7 +218,7 @@ Version 1.10 is a Rust rewrite (see [Why Rust](#why-rust) for what it saves). To
 >
 > `list_documents` supports inclusive and exclusive date ranges (`created`/`added` `__date__gt|gte|lt|lte`), multi-value filters (`correspondent__id__in`, `document_type__id__in`, `tags__id__in|all`), and `custom_field_query` (JSON expressions like `["Amount", "gt", 100]`) for filtering by custom field values. `yearly_document_check` compares a year against the previous one per correspondent + document type — useful for spotting missing recurring documents (e.g. when preparing a tax report).
 >
-> Saved views, users/groups, and workflows support read + create + update only — no delete tools (use the Paperless web UI to delete). User management covers accounts and group membership; it does not set per-document permissions. Notes support add and delete only (no edit), so there is no note-editing tool.
+> Saved views, users/groups, workflows, and OCR templates support read + create + update only — no delete tools (use the Paperless web UI to delete). User management covers accounts and group membership; it does not set per-document permissions. Notes support add and delete only (no edit), so there is no note-editing tool.
 >
 > The `update_*` tools for tags, correspondents, document types, storage paths, saved views, and custom fields accept `owner` and `set_permissions` (`{ view, change }` → `{ users, groups }`) to share objects. `bulk_set_object_permissions` sets owner/permissions on many tags, correspondents, document types, or storage paths in one call (saved views and custom fields are not supported by the bulk endpoint — share those individually).
 
@@ -256,12 +257,15 @@ Tools and parameters that need a more recent Paperless-ngx than the 3.0 baseline
 | 3.3+          | Barcode contents: enable `barcode_store_values` with `update_config`, read `barcodes` from `get_document_metadata`, search `barcodes:<value>` or `barcodes.format:<type>` through the `query` of `list_documents`           |
 | 3.4+          | Relative dates such as `today`, `in 30 days` or `1 month ago` in `custom_field_query` on date custom fields                                                                                                                 |
 | 3.5+          | `run_workflow` (needs a workflow with a manual trigger, type 5); `format: "markdown"` for `add_document_note`; `trigger_type` and `enabled` filters on `list_workflows`                                                     |
+| 3.6+          | Zone OCR: `list_ocr_templates`, `get_ocr_template`, `create_ocr_template`, `update_ocr_template`, `get_ocr_page_image`, `test_ocr_zone`, `run_zone_ocr`, `run_zone_ocr_documents`; `get_release_notes`                      |
 
 Paperless-ngx 3.5 also runs every document bulk operation in the background. `bulk_edit_documents`, `bulk_tag_by_content`, `run_workflow`, `merge_documents_as_versions` and the document-editing tools above then return `{ "result": "OK", "task_id": "…" }` instead of the finished result, and the change only shows up once that task has completed. Pass the `task_id` to `list_tasks` to check on it (bulk tasks have the type `bulk_update`, or `bulk_delete` for deletions).
 
+Paperless-ngx 3.6 adds zone OCR: an OCR template reads fixed regions ("zones") of documents that share a layout into custom fields, the title, the archive serial number or the created date, either automatically on new documents its matching rule selects or on demand. To build one, render a sample page with `get_ocr_page_image` (its pixel size is the template's `source_width` and `source_height`, and zone coordinates are pixels of that image), preview a zone with `test_ocr_zone` (pass that size as `zone_source_width` and `zone_source_height`), save the template with `create_ocr_template` (`matching_algorithm: 0` for a template that only runs on demand), then run it with `run_zone_ocr` or `run_zone_ocr_documents`. Both runs are queued like the bulk operations above and overwrite the fields the zones fill.
+
 ## Limiting tools
 
-Every tool carries MCP annotations (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`) so clients can tell reads from writes, ask for confirmation before destructive calls, and flag tools that reach beyond Paperless: `upload_from_url`, `email_document`, `email_documents`, `process_mail_account`, `test_mail_account`, `get_remote_version`, `get_document_ai_suggestions`, `run_task` (its `llm_index` task sends content to the configured LLM), `run_workflow` (a workflow can send emails and webhooks or query an AI service), and the semantic-search tools that call the embedding provider.
+Every tool carries MCP annotations (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`) so clients can tell reads from writes, ask for confirmation before destructive calls, and flag tools that reach beyond Paperless: `upload_from_url`, `email_document`, `email_documents`, `process_mail_account`, `test_mail_account`, `get_remote_version`, `get_release_notes`, `get_document_ai_suggestions`, `run_task` (its `llm_index` task sends content to the configured LLM), `run_workflow` (a workflow can send emails and webhooks or query an AI service), and the semantic-search tools that call the embedding provider.
 
 All tools are registered by default. To save model context or lock the server down:
 
@@ -599,7 +603,7 @@ claude mcp add paperless --scope user \
 `paperless-openapi.yaml` is the Paperless-ngx OpenAPI schema used as a reference when building tools; `paperless-openapi.version` names the release it belongs to, and CI checks the two agree. To move to a release (boots it with Docker, then check the tools against it):
 
 ```bash
-scripts/update-openapi.sh 3.5.1
+scripts/update-openapi.sh 3.6.0
 scripts/check-api.sh
 ```
 

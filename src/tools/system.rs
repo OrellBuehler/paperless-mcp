@@ -69,6 +69,21 @@ pub fn register(r: &mut Registry) {
     );
 
     r.tool(
+        "get_release_notes",
+        r#"Get the Paperless-ngx release notes (as HTML) for the releases newer than `since`, up to and including `until`. Without `since` only the notes of the `until` release are returned. The server fetches them from GitHub, so the list is empty when it cannot reach GitHub. Requires Paperless-ngx 3.6+."#,
+        object(vec![
+            ("since", string().optional().describe(r#"Version to start after, e.g. 3.5.1"#)),
+            ("until", string().optional().describe(r#"Newest version to include (default: the version the server runs)"#)),
+        ]),
+        |ctx, a| async move {
+            Ok(ok(ctx
+                .client
+                .get(&format!("/api/release_notes/{}", build_qs(a.map())))
+                .await?))
+        },
+    );
+
+    r.tool(
         "list_logs",
         r#"List the available server log files"#,
         object(vec![]),
