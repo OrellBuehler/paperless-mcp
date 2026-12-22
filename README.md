@@ -603,7 +603,7 @@ claude mcp add paperless --scope user \
 `paperless-openapi.yaml` is the Paperless-ngx OpenAPI schema used as a reference when building tools; `paperless-openapi.version` names the release it belongs to, and CI checks the two agree. To move to a release (boots it with Docker, then check the tools against it):
 
 ```bash
-scripts/update-openapi.sh 3.6.0
+scripts/update-openapi.sh 3.6.3
 scripts/check-api.sh
 ```
 

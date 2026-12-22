@@ -3323,7 +3323,7 @@ paths:
       responses:
         '200':
           content:
-            image/png:
+            image/jpeg:
               schema:
                 type: string
                 format: binary
@@ -7982,6 +7982,9 @@ components:
         added:
           type: string
           format: date-time
+        version_index:
+          type: integer
+          nullable: true
         version_label:
           type: string
           nullable: true
@@ -7994,6 +7997,7 @@ components:
       - added
       - id
       - is_root
+      - version_index
     DocumentVersionRequest:
       type: object
       properties:
@@ -10623,8 +10627,11 @@ components:
           - $ref: '#/components/schemas/BlankEnum'
           - $ref: '#/components/schemas/NullEnum'
         display_fields:
+          type: array
+          items:
+            type: string
+            minLength: 1
           nullable: true
-          title: Document display fields
         owner:
           type: integer
           nullable: true
@@ -11697,8 +11704,10 @@ components:
           - $ref: '#/components/schemas/BlankEnum'
           - $ref: '#/components/schemas/NullEnum'
         display_fields:
+          type: array
+          items:
+            type: string
           nullable: true
-          title: Document display fields
         owner:
           type: integer
           nullable: true
@@ -11799,8 +11808,11 @@ components:
           - $ref: '#/components/schemas/BlankEnum'
           - $ref: '#/components/schemas/NullEnum'
         display_fields:
+          type: array
+          items:
+            type: string
+            minLength: 1
           nullable: true
-          title: Document display fields
         owner:
           type: integer
           nullable: true
@@ -12844,12 +12856,16 @@ components:
         checksum:
           type: string
           nullable: true
+        version_index:
+          type: integer
+          nullable: true
         is_root:
           type: boolean
       required:
       - added
       - id
       - is_root
+      - version_index
     User:
       type: object
       properties:
