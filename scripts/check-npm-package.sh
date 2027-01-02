@@ -8,6 +8,13 @@ if [ "$crate_version" != "$package_version" ]; then
   echo "version mismatch: Cargo.toml $crate_version, package.json $package_version" >&2
   exit 1
 fi
+node -e '
+const [pkg, server] = process.argv.slice(1).map((file) => JSON.parse(require("fs").readFileSync(file, "utf8")));
+if (server.name !== pkg.mcpName || server.packages[0].identifier !== pkg.name) {
+  console.error("server.json does not match mcpName and name in package.json");
+  process.exit(1);
+}
+' "$root/package.json" "$root/server.json"
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT

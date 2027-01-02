@@ -1,0 +1,65 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.OrellBuehler/paperless-mcp",
+  "title": "paperless-mcp",
+  "description": "Search, tag, file and upload Paperless-ngx documents. Semantic search, read-only mode, multi-user.",
+  "version": "0.0.0",
+  "websiteUrl": "https://orellbuehler.github.io/paperless-mcp/",
+  "repository": {
+    "url": "https://github.com/OrellBuehler/paperless-mcp",
+    "source": "github"
+  },
+  "packages": [
+    {
+      "registryType": "npm",
+      "identifier": "@orellbuehler/paperless-mcp",
+      "version": "0.0.0",
+      "runtimeHint": "npx",
+      "transport": {
+        "type": "stdio"
+      },
+      "environmentVariables": [
+        {
+          "name": "PAPERLESS_URL",
+          "description": "Base URL of your Paperless-ngx instance, e.g. https://paperless.example.com",
+          "isRequired": true
+        },
+        {
+          "name": "PAPERLESS_TOKEN",
+          "description": "Paperless-ngx API token",
+          "isRequired": true,
+          "isSecret": true
+        },
+        {
+          "name": "PAPERLESS_READ_ONLY",
+          "description": "Set to true to register only tools that read",
+          "default": "false"
+        },
+        {
+          "name": "PAPERLESS_TOOLSETS",
+          "description": "Comma-separated tool groups to register (default: all), e.g. core,helpers"
+        },
+        {
+          "name": "EMBEDDINGS_ENABLED",
+          "description": "Set to true to enable semantic search",
+          "default": "false"
+        },
+        {
+          "name": "EMBEDDING_PROVIDER",
+          "description": "Embedding provider for semantic search: openai or ollama",
+          "default": "openai"
+        },
+        {
+          "name": "OPENAI_API_KEY",
+          "description": "Required for semantic search with OpenAI embeddings",
+          "isSecret": true
+        },
+        {
+          "name": "OLLAMA_URL",
+          "description": "Ollama server URL for semantic search with Ollama embeddings",
+          "default": "http://localhost:11434"
+        }
+      ]
+    }
+  ]
+}

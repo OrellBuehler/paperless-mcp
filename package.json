@@ -27,6 +27,7 @@
   ],
   "author": "Orell Bühler",
   "license": "MIT",
+  "mcpName": "io.github.OrellBuehler/paperless-mcp",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/OrellBuehler/paperless-mcp.git"
