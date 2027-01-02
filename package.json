@@ -1,7 +1,7 @@
 {
   "name": "@orellbuehler/paperless-mcp",
   "version": "0.0.0",
-  "description": "Model Context Protocol server for Paperless-ngx: documents, organization, saved views, users, workflows, and optional semantic search.",
+  "description": "MCP server for Paperless-ngx: search, tag, file and upload documents with Claude, Cursor or any AI agent. Optional semantic search, read-only mode, multi-user HTTP.",
   "bin": {
     "paperless-mcp": "bin/paperless-mcp.js"
   },
@@ -21,9 +21,14 @@
     "document-management",
     "semantic-search",
     "claude",
+    "claude-code",
+    "cursor",
     "llm",
     "ai",
-    "ai-agents"
+    "ai-agents",
+    "ocr",
+    "ollama",
+    "self-hosted"
   ],
   "author": "Orell Bühler",
   "license": "MIT",

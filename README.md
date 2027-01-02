@@ -1,66 +1,21 @@
 # paperless-mcp
 
 [![npm version](https://img.shields.io/npm/v/@orellbuehler/paperless-mcp)](https://www.npmjs.com/package/@orellbuehler/paperless-mcp)
+[![npm downloads](https://img.shields.io/npm/dm/@orellbuehler/paperless-mcp)](https://www.npmjs.com/package/@orellbuehler/paperless-mcp)
 [![CI](https://github.com/OrellBuehler/paperless-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/OrellBuehler/paperless-mcp/actions/workflows/ci.yml)
 [![license](https://img.shields.io/npm/l/@orellbuehler/paperless-mcp)](LICENSE)
 
-**Website:** <https://orellbuehler.github.io/paperless-mcp/> · [Install with npx or cargo](#install) · [Why Rust](#why-rust)
+**An MCP server for [Paperless-ngx](https://docs.paperless-ngx.com/).** Search, tag, file and upload your documents by asking Claude, Cursor, VS Code, Codex or any other [Model Context Protocol](https://modelcontextprotocol.io/) client.
 
-Connect AI agents to [Paperless-ngx](https://docs.paperless-ngx.com/). This [Model Context Protocol](https://modelcontextprotocol.io/) server exposes the Paperless-ngx REST API as 135 tools, so assistants like Claude can search, upload, tag, and organize your documents — with optional semantic search over your whole archive using local vector embeddings.
+It exposes the Paperless-ngx REST API as 135 tools, works with Paperless-ngx 2.x and 3.x, and can optionally search your archive by meaning (embeddings from Ollama or OpenAI, stored locally). Run it with `npx`, as a single native binary, or as a Docker sidecar.
 
-Works with any MCP client: Claude Code, Claude Desktop, [Ontheia](https://ontheia.ai), or your own agent.
+[Website](https://orellbuehler.github.io/paperless-mcp/) · [Quick start](#quick-start) · [Install options](#install) · [Tools](#available-tools) · [Read-only mode](#limiting-tools) · [Docker](#run-as-an-http-sidecar-docker) · [Configuration](#environment-variables)
 
-## Highlights
+## Quick start
 
-- **Full document management** — search, upload, download, update, and bulk-edit documents; manage tags, correspondents, document types, storage paths, custom fields, and saved views
-- **Semantic search (optional)** — vector similarity search with OpenAI or Ollama embeddings, stored locally in sqlite-vec; no external vector DB
-- **AI-assisted workflows** — auto-classify documents, process your inbox, bulk-tag by content
-- **Mail, sharing, and trash** — configure mail accounts and rules, create public share links, email documents, and restore from the trash
-- **Paperless-ngx 3.0 ready** — document versions, PDF editing, share bundles, and task management, with the REST API version pinned so 2.x and 3.x both behave predictably
-- **Single- or multi-user** — stdio transport for personal use, or an HTTP transport where every user authenticates with their own Paperless token and only sees their own documents
-- **Docker-ready** — prebuilt image on GHCR, drop-in sidecar for your Paperless-ngx compose stack
-- **Small native binary** — written in Rust; run directly it starts in 4 ms and uses about 9 MB of memory, against 377 ms and 99 MB for the last Node.js version ([Why Rust](#why-rust)). Install it with `npx`, `cargo install` or a download
+You need Node 18 or newer and an API token from Paperless-ngx (Settings > Administration, or `POST /api/token/`). For a setup without Node, see [Install](#install).
 
-Things you can ask once it's connected:
-
-> "Find all invoices from my ISP in 2025 and tag them as telecom"
->
-> "Upload this PDF, set the correspondent to my landlord, and file it as a contract"
->
-> "Which documents in my inbox are missing a correspondent or document type?"
->
-> "Give me just the page of my insurance policy that mentions the deductible, as a PDF"
->
-> "Find the document about the espresso machine warranty" _(semantic search — no keyword match needed)_
-
-## Why Rust
-
-Over stdio, every MCP client session starts its own copy of the server, so what one copy costs adds up. Version 1.10.0 replaced the TypeScript implementation with a native Rust binary to cut that cost: no Node.js runtime to start and keep in memory, less overhead per process, and one file to install. Tool names, schemas and outputs did not change (see [Upgrading from the TypeScript releases](#upgrading-from-the-typescript-releases)).
-
-|                                          | Node.js, 1.9.0  | Rust, 1.10.3       |
-| ---------------------------------------- | --------------- | ------------------ |
-| Start until `initialize` is answered     | 377 ms          | 4 ms               |
-| Resident memory (RSS) after `tools/list` | 99 MB           | 9 MB               |
-| Size on disk                             | 72 MB installed | 9.6 MB, one binary |
-
-Median of 5 runs on one machine (Ryzen 7 5800X3D, Linux x64, Node 22.17). Both versions were started directly, without `npx`, and the Rust figures are for the code of 1.10.3. They describe the server process, not how long a tool call takes, which depends on Paperless-ngx. The binary includes SQLite and sqlite-vec for semantic search.
-
-The savings apply when the MCP client runs the binary itself, as with [`cargo install`](#cargo-install) or a [downloaded file](#prebuilt-binary). [`npx`](#npx) is the convenient way in (no Rust toolchain, nothing to install beyond Node 18 or newer, and `@latest` picks up new releases), but npm and a small Node launcher keep running next to the server for the whole session, on top of the figures above. That overhead was measured only with homeassistant-mcp 1.2.0, which ships the same launcher script (package already cached): about 175 MB resident in total and 1 to 2 s to start. It was not measured for paperless-mcp.
-
-## Install
-
-Get your API token from Paperless-ngx first (Settings > Administration, or `POST /api/token/`). The server is a single native binary; every option below installs the same one.
-
-- **[npx](#npx)** is the convenient option: nothing to install beyond Node 18 or newer.
-- **[cargo install](#cargo-install)** is the lean one: the MCP client runs the binary directly, with no Node process next to it. It needs a Rust toolchain and a C compiler.
-- A **[prebuilt binary](#prebuilt-binary)** also runs without Node and needs no toolchain.
-- **[Docker](#docker)** runs the HTTP transport as a sidecar.
-
-### npx
-
-The package is published as [`@orellbuehler/paperless-mcp`](https://www.npmjs.com/package/@orellbuehler/paperless-mcp) and runs directly with `npx`, no clone or build needed. It needs Node 18 or newer and bundles the prebuilt binaries for Linux (x64, arm64), macOS (x64, arm64) and Windows (x64) behind a small launcher.
-
-With Claude Code:
+**Claude Code**
 
 ```bash
 claude mcp add paperless \
@@ -69,7 +24,7 @@ claude mcp add paperless \
   -- npx -y @orellbuehler/paperless-mcp
 ```
 
-Or as JSON config (Claude Desktop and most other MCP clients use the same shape):
+**Claude Desktop, Cursor and most other clients** (`claude_desktop_config.json`, `~/.cursor/mcp.json`)
 
 ```json
 {
@@ -86,7 +41,89 @@ Or as JSON config (Claude Desktop and most other MCP clients use the same shape)
 }
 ```
 
-Restart your MCP client afterwards. The tools are available immediately. Use `@latest` (`npx -y @orellbuehler/paperless-mcp@latest`) to pick up new releases, or pin a version (`@orellbuehler/paperless-mcp@1.10.3`) to update only when you choose to.
+<details>
+<summary><strong>VS Code</strong> (<code>.vscode/mcp.json</code>)</summary>
+
+```json
+{
+  "inputs": [
+    {
+      "type": "promptString",
+      "id": "paperless-token",
+      "description": "Paperless-ngx API token",
+      "password": true
+    }
+  ],
+  "servers": {
+    "paperless": {
+      "type": "stdio",
+      "command": "npx",
+      "args": ["-y", "@orellbuehler/paperless-mcp"],
+      "env": {
+        "PAPERLESS_URL": "https://your-paperless-instance.example.com",
+        "PAPERLESS_TOKEN": "${input:paperless-token}"
+      }
+    }
+  }
+}
+```
+
+</details>
+
+<details>
+<summary><strong>Codex CLI</strong></summary>
+
+```bash
+codex mcp add paperless \
+  --env PAPERLESS_URL=https://your-paperless-instance.example.com \
+  --env PAPERLESS_TOKEN=your-api-token \
+  -- npx -y @orellbuehler/paperless-mcp
+```
+
+</details>
+
+Restart the client, then ask it something:
+
+> "Find all invoices from my ISP in 2025 and tag them as telecom"
+>
+> "Upload this PDF, set the correspondent to my landlord, and file it as a contract"
+>
+> "Which documents in my inbox are missing a correspondent or document type?"
+>
+> "Give me just the page of my insurance policy that mentions the deductible, as a PDF"
+>
+> "Find the document about the espresso machine warranty" _(semantic search, no keyword match needed)_
+
+Want to try it without letting it change anything? Add `PAPERLESS_READ_ONLY=true` to the environment and only the tools that read are registered.
+
+## Highlights
+
+- **Full document management** — search, upload, download, update, and bulk-edit documents; manage tags, correspondents, document types, storage paths, custom fields, and saved views
+- **Semantic search (optional)** — vector similarity search with OpenAI or Ollama embeddings, stored locally in sqlite-vec; no external vector DB
+- **AI-assisted workflows** — auto-classify documents, process your inbox, bulk-tag by content
+- **Control over what the agent can do** — a read-only mode, tool groups you can switch off, and annotations on every tool so clients can ask before destructive calls ([Limiting tools](#limiting-tools))
+- **Mail, sharing, and trash** — configure mail accounts and rules, create public share links, email documents, and restore from the trash
+- **Paperless-ngx 3.0 ready** — document versions, PDF editing, share bundles, and task management, with the REST API version pinned so 2.x and 3.x both behave predictably
+- **Single- or multi-user** — stdio transport for personal use, or an HTTP transport where every user authenticates with their own Paperless token and only sees their own documents
+- **Docker-ready** — prebuilt image on GHCR, drop-in sidecar for your Paperless-ngx compose stack
+- **Small native binary** — written in Rust; run directly it starts in 4 ms and uses about 9 MB of memory, against 377 ms and 99 MB for the last Node.js version ([Why Rust](#why-rust)). Install it with `npx`, `cargo install` or a download
+
+## Install
+
+Get your API token from Paperless-ngx first (Settings > Administration, or `POST /api/token/`). The server is a single native binary; every option below installs the same one.
+
+- **[npx](#npx)** is the convenient option: nothing to install beyond Node 18 or newer.
+- **[cargo install](#cargo-install)** is the lean one: the MCP client runs the binary directly, with no Node process next to it. It needs a Rust toolchain and a C compiler.
+- A **[prebuilt binary](#prebuilt-binary)** also runs without Node and needs no toolchain.
+- **[Docker](#docker)** runs the HTTP transport as a sidecar.
+
+### npx
+
+The package is published as [`@orellbuehler/paperless-mcp`](https://www.npmjs.com/package/@orellbuehler/paperless-mcp) and runs directly with `npx`, no clone or build needed. It needs Node 18 or newer and bundles the prebuilt binaries for Linux (x64, arm64), macOS (x64, arm64) and Windows (x64) behind a small launcher.
+
+The commands and JSON config for each client are under [Quick start](#quick-start).
+
+Use `@latest` (`npx -y @orellbuehler/paperless-mcp@latest`) to pick up new releases, or pin a version (`@orellbuehler/paperless-mcp@1.10.3`) to update only when you choose to.
 
 While the server runs, `npx` also keeps npm and the Node launcher running next to it (see [Why Rust](#why-rust)). For the leanest setup use `cargo install` or a downloaded binary instead.
 
@@ -171,16 +208,6 @@ docker pull ghcr.io/orellbuehler/paperless-mcp:latest
 ### Semantic search
 
 Semantic search is off by default. To enable it, add `"EMBEDDINGS_ENABLED": "true"` (and `"OPENAI_API_KEY"` if using the OpenAI embedding provider), then run `sync_embeddings` once to index your documents. SQLite and sqlite-vec are compiled into the binary, so nothing else needs installing; the core document tools work without it.
-
-## Upgrading from the TypeScript releases
-
-Version 1.10 is a Rust rewrite (see [Why Rust](#why-rust) for what it saves). Tool names, descriptions, input schemas, annotations, outputs, environment variables and the Docker image contract are unchanged. What you may notice:
-
-- **PDF text comes from a different extractor.** `find_document_pages` and the other tools that read PDF text locally now use a different library, so words in multi-column layouts are separated differently and text that lies outside the page box is included.
-- **Damaged PDFs are recovered more often.** Page extraction and editing now repair more broken files than before instead of failing.
-- **Batched JSON-RPC requests over HTTP are not supported.** A POST to `/mcp` carrying a JSON array of several requests is rejected; send one request per POST. The stdio transport was never affected.
-- **Node is only needed for `npx`.** Running the binary, the Docker image or a `cargo install` build needs no Node installation.
-- `tools/list` entries no longer carry the `execution` field the TypeScript SDK added to every tool.
 
 ## Available Tools
 
@@ -560,7 +587,33 @@ To build the image yourself instead of pulling it, a multi-stage `Dockerfile` th
 docker build -t paperless-mcp .
 ```
 
+## Why Rust
+
+Over stdio, every MCP client session starts its own copy of the server, so what one copy costs adds up. Version 1.10.0 replaced the TypeScript implementation with a native Rust binary to cut that cost: no Node.js runtime to start and keep in memory, less overhead per process, and one file to install. Tool names, schemas and outputs did not change (see [Upgrading from the TypeScript releases](#upgrading-from-the-typescript-releases)).
+
+|                                          | Node.js, 1.9.0  | Rust, 1.10.3       |
+| ---------------------------------------- | --------------- | ------------------ |
+| Start until `initialize` is answered     | 377 ms          | 4 ms               |
+| Resident memory (RSS) after `tools/list` | 99 MB           | 9 MB               |
+| Size on disk                             | 72 MB installed | 9.6 MB, one binary |
+
+Median of 5 runs on one machine (Ryzen 7 5800X3D, Linux x64, Node 22.17). Both versions were started directly, without `npx`, and the Rust figures are for the code of 1.10.3. They describe the server process, not how long a tool call takes, which depends on Paperless-ngx. The binary includes SQLite and sqlite-vec for semantic search.
+
+The savings apply when the MCP client runs the binary itself, as with [`cargo install`](#cargo-install) or a [downloaded file](#prebuilt-binary). [`npx`](#npx) is the convenient way in (no Rust toolchain, nothing to install beyond Node 18 or newer, and `@latest` picks up new releases), but npm and a small Node launcher keep running next to the server for the whole session, on top of the figures above. That overhead was measured only with homeassistant-mcp 1.2.0, which ships the same launcher script (package already cached): about 175 MB resident in total and 1 to 2 s to start. It was not measured for paperless-mcp.
+
+## Upgrading from the TypeScript releases
+
+Version 1.10 is a Rust rewrite (see [Why Rust](#why-rust) for what it saves). Tool names, descriptions, input schemas, annotations, outputs, environment variables and the Docker image contract are unchanged. What you may notice:
+
+- **PDF text comes from a different extractor.** `find_document_pages` and the other tools that read PDF text locally now use a different library, so words in multi-column layouts are separated differently and text that lies outside the page box is included.
+- **Damaged PDFs are recovered more often.** Page extraction and editing now repair more broken files than before instead of failing.
+- **Batched JSON-RPC requests over HTTP are not supported.** A POST to `/mcp` carrying a JSON array of several requests is rejected; send one request per POST. The stdio transport was never affected.
+- **Node is only needed for `npx`.** Running the binary, the Docker image or a `cargo install` build needs no Node installation.
+- `tools/list` entries no longer carry the `execution` field the TypeScript SDK added to every tool.
+
 ## Development
+
+Bug reports, ideas and pull requests are welcome; [CONTRIBUTING.md](CONTRIBUTING.md) explains how. If paperless-mcp is useful to you, a star on GitHub helps other Paperless-ngx users find it.
 
 For local development, clone the repo and build with Cargo (Rust 1.89 or newer and a C compiler):
 
